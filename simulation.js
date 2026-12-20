@@ -8,8 +8,8 @@ import {
   TRAFFIC_LEVELS,
   pickWeightedAirline,
   isWakeDangerous,
-} from './config.js?v=20';
-import { speakNumber, speakRunway, speakWind } from './audio.js?v=20';
+} from './config.js?v=21';
+import { speakNumber, speakRunway, speakWind } from './audio.js?v=21';
 
 let nextId = 1;
 

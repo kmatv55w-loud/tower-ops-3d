@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=20';
+import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=21';
 
 // 羽田空港島ベース用の高精細地面テクスチャ（落ち着いた空港芝＋舗装ムラ＋排水筋）
 function createHanedaGroundTexture() {
@@ -463,35 +463,101 @@ function createWaterBumpTexture() {
   return tex;
 }
 
-// 旅客機の客室窓＆ドアラインテクスチャ
-function createFuselageTexture(isBlackBody, primaryHex) {
+// 旅客機の胴体テクスチャ（512x512：円周X・前後Yを厳密一致させた客室窓＋乗降ドア＋胴体側面エアラインロゴ）
+const fuselageTexCache = new Map();
+function createFuselageTexture(airline, isBlackBody) {
+  const key = airline.code;
+  if (fuselageTexCache.has(key)) return fuselageTexCache.get(key);
+
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 64;
+  c.width = 512;
+  c.height = 512;
   const ctx = c.getContext('2d');
+
+  // 1. ベース胴体色（白 or スターフライヤー漆黒）
   ctx.fillStyle = isBlackBody ? '#181b22' : '#f4f7fb';
-  ctx.fillRect(0, 0, 256, 64);
+  ctx.fillRect(0, 0, 512, 512);
 
-  // 下部の落ち着いたベリー（機体腹部グレー）
-  ctx.fillStyle = isBlackBody ? '#101218' : '#cbd5e1';
-  ctx.fillRect(0, 44, 256, 20);
+  // 2. 下面ベリー（u=0付近: X=0..68 & X=444..512 が機体真下）
+  ctx.fillStyle = isBlackBody ? '#0e1016' : '#cbd5e1';
+  ctx.fillRect(0, 0, 68, 512);
+  ctx.fillRect(444, 0, 68, 512);
 
-  // 航空会社のカラーチートライン
-  ctx.fillStyle = '#' + primaryHex.toString(16).padStart(6, '0');
-  ctx.fillRect(0, 36, 256, 5);
+  const primaryCol = '#' + airline.primary.toString(16).padStart(6, '0');
+  const accentCol = '#' + airline.accent.toString(16).padStart(6, '0');
 
-  // 客室窓の列（両側）
-  ctx.fillStyle = '#1e293b';
-  for (let x = 22; x < 236; x += 6) {
-    ctx.fillRect(x, 25, 3, 5);
-  }
-  // 乗降ドア
-  ctx.strokeStyle = '#64748b';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(18, 22, 7, 16);
-  ctx.strokeRect(228, 22, 7, 16);
+  const titleMap = {
+    ANA: 'ANA',
+    JAL: 'JAPAN AIRLINES',
+    SKY: 'SKYMARK',
+    ADO: 'AIR DO',
+    SFJ: 'STARFLYER',
+    SNA: 'Solaseed Air',
+    UAL: 'UNITED',
+    DAL: 'DELTA',
+    SIA: 'SINGAPORE',
+    BAW: 'BRITISH AIRWAYS',
+    AFR: 'AIR FRANCE',
+    KAL: 'KOREAN AIR',
+  };
+  const titleText = titleMap[airline.code] || airline.name;
 
-  return new THREE.CanvasTexture(c);
+  // CylinderGeometry + rotateX(PI/2):
+  //   Y=0 が後方(+Z)、Y=512 が前方(-Z)
+  //   X=128 が右側面(+X)、X=384 が左側面(-X)
+  // 左右両側面を描画するヘルパー
+  const drawSide = (centerX, isRightSide) => {
+    const bellyDir = isRightSide ? -1 : 1; // 下面(腹)側へのX方向
+    const roofDir = -bellyDir;             // 上面(背中)側へのX方向
+
+    // チートライン（窓の下側を走る航空会社カラー帯）
+    ctx.fillStyle = primaryCol;
+    ctx.fillRect(centerX + bellyDir * 14 - 4, 10, 8, 492);
+    ctx.fillStyle = accentCol;
+    ctx.fillRect(centerX + bellyDir * 21 - 2, 10, 4, 492);
+
+    // 客室窓の列（前後方向 Y=36..476 に等間隔でクッキリ描画）
+    for (let y = 38; y <= 474; y += 13) {
+      // 主翼上やドア位置を少し空けてリアルな窓配置に
+      if ((y > 54 && y < 74) || (y > 438 && y < 458)) continue;
+      const wx = centerX + roofDir * 2;
+      // 窓枠
+      ctx.fillStyle = isBlackBody ? '#475569' : '#94a3b8';
+      ctx.fillRect(wx - 6, y - 4, 12, 8);
+      // 黒いガラス＋わずかな室内光
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(wx - 4.5, y - 3, 9, 6);
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.35)';
+      ctx.fillRect(wx - 2.5, y - 2, 5, 4);
+    }
+
+    // 前後乗降ドア枠
+    [64, 448].forEach((dy) => {
+      ctx.strokeStyle = isBlackBody ? '#94a3b8' : '#64748b';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(centerX - 10, dy - 9, 24, 18);
+    });
+
+    // 胴体前方側面の航空会社ロゴ文字（窓の上側：左右どちらから見ても正立して読める向き）
+    ctx.save();
+    ctx.translate(centerX + roofDir * 26, 335);
+    ctx.rotate(isRightSide ? Math.PI / 2 : -Math.PI / 2);
+    ctx.fillStyle = isBlackBody ? '#f8fafc' : primaryCol;
+    ctx.font = titleText.length > 10 ? 'bold 21px sans-serif' : 'italic bold 28px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(titleText, 0, 0);
+    ctx.restore();
+  };
+
+  drawSide(128, true);  // 右側面
+  drawSide(384, false); // 左側面
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  fuselageTexCache.set(key, tex);
+  return tex;
 }
 
 // 航空灯火のグロー（光のにじみ）スプライト用テクスチャ
@@ -2217,7 +2283,7 @@ export class AirportScene {
     const isRearJet = ac.model === 'CRJ7';
     const propellers = [];
 
-    const fuseTex = createFuselageTexture(isBlackBody, ac.airline.primary);
+    const fuseTex = createFuselageTexture(ac.airline, isBlackBody);
     const bodyMat = new THREE.MeshStandardMaterial({
       color: isBlackBody ? 0x181b22 : 0xf4f7fb,
       roughness: 0.22,
@@ -2263,10 +2329,9 @@ export class AirportScene {
     fuselage.castShadow = true;
     group.add(fuselage);
 
-    // 客室窓＆チートライン帯（胴体中央キャビン部）
-    const cabinSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.70, 0.70, 5.5, 20, 1, true), fuseSideMat);
+    // 客室窓＆胴体側面エアラインロゴ帯（UV方向を正確に一致させ、左右どちらからも正立して見える）
+    const cabinSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.705, 0.705, 6.2, 24, 1, true), fuseSideMat);
     cabinSleeve.rotation.x = Math.PI / 2;
-    cabinSleeve.rotation.y = Math.PI / 2;
     cabinSleeve.position.set(0, 1.28, -0.35);
     group.add(cabinSleeve);
 
@@ -2426,14 +2491,6 @@ export class AirportScene {
     vStab.position.set(0.08, 1.42, 3.25);
     vStab.castShadow = true;
     group.add(vStab);
-
-    const logoPlateL = new THREE.Mesh(new THREE.PlaneGeometry(1.85, 2.0), tailLogoMat);
-    logoPlateL.rotation.y = -Math.PI / 2;
-    logoPlateL.position.set(-0.12, 2.85, 4.7);
-    const logoPlateR = logoPlateL.clone();
-    logoPlateR.rotation.y = Math.PI / 2;
-    logoPlateR.position.x = 0.14;
-    group.add(logoPlateL, logoPlateR);
 
     // 8. 流線型パイロン懸架のターボファンエンジン / プロペラエンジン
     const makeTurbofan = (px, py, pz, scale = 1.0) => {

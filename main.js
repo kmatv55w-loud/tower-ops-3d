@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { AIRLINES } from './config.js?v=20';
-import { ATCRadio } from './audio.js?v=20';
-import { AirportScene } from './scene.js?v=20';
-import { ATCSimulation } from './simulation.js?v=20';
+import { AIRLINES } from './config.js?v=21';
+import { ATCRadio } from './audio.js?v=21';
+import { AirportScene } from './scene.js?v=21';
+import { ATCSimulation } from './simulation.js?v=21';
 
 // DOM 参照
 const viewport = document.getElementById('viewport');
