@@ -69,21 +69,31 @@ export const GATES = [
 ];
 
 export const AIRLINES = [
-  // 国内線 (T1 / T2)
-  { code: 'ANA', iata: 'NH', callsign: 'All Nippon', name: 'ANA', terminal: 'T2', intl: false, primary: 0x0b3d91, accent: 0x1e90ff, tail: 0x0b3d91 },
-  { code: 'JAL', iata: 'JL', callsign: 'Japan Air',  name: 'JAL', terminal: 'T1', intl: false, primary: 0xd91e2a, accent: 0xffffff, tail: 0xd91e2a },
-  { code: 'SKY', iata: 'BC', callsign: 'Skymark',    name: 'SKY', terminal: 'T1', intl: false, primary: 0x004ea2, accent: 0xffd700, tail: 0x004ea2 },
-  { code: 'ADO', iata: 'HD', callsign: 'Air Do',     name: 'ADO', terminal: 'T2', intl: false, primary: 0x00a0e9, accent: 0xffd100, tail: 0x00a0e9 },
-  { code: 'SFJ', iata: '7G', callsign: 'Starflyer',  name: 'SFJ', terminal: 'T1', intl: false, primary: 0x181a1f, accent: 0xe6e6e6, tail: 0x111318 },
-  { code: 'SNA', iata: '6J', callsign: 'Solaseed',   name: 'SNA', terminal: 'T2', intl: false, primary: 0x65a30d, accent: 0xd9f99d, tail: 0x65a30d },
-  // 国際線海外エアライン (T3)
-  { code: 'UAL', iata: 'UA', callsign: 'United',     name: 'UAL', terminal: 'T3', intl: true,  primary: 0x005daa, accent: 0x60a5fa, tail: 0x003366 },
-  { code: 'DAL', iata: 'DL', callsign: 'Delta',      name: 'DAL', terminal: 'T3', intl: true,  primary: 0x003366, accent: 0xc8102e, tail: 0x002244 },
-  { code: 'SIA', iata: 'SQ', callsign: 'Singapore',  name: 'SIA', terminal: 'T3', intl: true,  primary: 0x1d3557, accent: 0xf59e0b, tail: 0x1d3557 },
-  { code: 'BAW', iata: 'BA', callsign: 'Speedbird',  name: 'BAW', terminal: 'T3', intl: true,  primary: 0x075aaa, accent: 0xef4444, tail: 0x1e3a8a },
-  { code: 'AFR', iata: 'AF', callsign: 'Air France', name: 'AFR', terminal: 'T3', intl: true,  primary: 0x002157, accent: 0xef4444, tail: 0xf8fafc },
-  { code: 'KAL', iata: 'KE', callsign: 'Korean Air', name: 'KAL', terminal: 'T3', intl: true,  primary: 0x009fe3, accent: 0xe11d48, tail: 0x009fe3 },
+  // 国内線 (T1 / T2) — 羽田の実運航に合わせて ANA・JAL を主役に重み付け
+  { code: 'ANA', iata: 'NH', callsign: 'All Nippon', name: 'ANA', terminal: 'T2', intl: false, weight: 30, primary: 0x0b3d91, accent: 0x1e90ff, tail: 0x0b3d91 },
+  { code: 'JAL', iata: 'JL', callsign: 'Japan Air',  name: 'JAL', terminal: 'T1', intl: false, weight: 30, primary: 0xd91e2a, accent: 0xffffff, tail: 0xd91e2a },
+  { code: 'SKY', iata: 'BC', callsign: 'Skymark',    name: 'SKY', terminal: 'T1', intl: false, weight: 7,  primary: 0x004ea2, accent: 0xffd700, tail: 0x004ea2 },
+  { code: 'ADO', iata: 'HD', callsign: 'Air Do',     name: 'ADO', terminal: 'T2', intl: false, weight: 6,  primary: 0x00a0e9, accent: 0xffd100, tail: 0x00a0e9 },
+  { code: 'SFJ', iata: '7G', callsign: 'Starflyer',  name: 'SFJ', terminal: 'T1', intl: false, weight: 5,  primary: 0x181a1f, accent: 0xe6e6e6, tail: 0x111318 },
+  { code: 'SNA', iata: '6J', callsign: 'Solaseed',   name: 'SNA', terminal: 'T2', intl: false, weight: 4,  primary: 0x65a30d, accent: 0xd9f99d, tail: 0x65a30d },
+  // 国際線海外エアライン (T3) — 全体の約18%
+  { code: 'UAL', iata: 'UA', callsign: 'United',     name: 'UAL', terminal: 'T3', intl: true,  weight: 3,  primary: 0x005daa, accent: 0x60a5fa, tail: 0x003366 },
+  { code: 'DAL', iata: 'DL', callsign: 'Delta',      name: 'DAL', terminal: 'T3', intl: true,  weight: 3,  primary: 0x003366, accent: 0xc8102e, tail: 0x002244 },
+  { code: 'SIA', iata: 'SQ', callsign: 'Singapore',  name: 'SIA', terminal: 'T3', intl: true,  weight: 3,  primary: 0x1d3557, accent: 0xf59e0b, tail: 0x1d3557 },
+  { code: 'BAW', iata: 'BA', callsign: 'Speedbird',  name: 'BAW', terminal: 'T3', intl: true,  weight: 3,  primary: 0x075aaa, accent: 0xef4444, tail: 0x1e3a8a },
+  { code: 'AFR', iata: 'AF', callsign: 'Air France', name: 'AFR', terminal: 'T3', intl: true,  weight: 3,  primary: 0x002157, accent: 0xef4444, tail: 0xf8fafc },
+  { code: 'KAL', iata: 'KE', callsign: 'Korean Air', name: 'KAL', terminal: 'T3', intl: true,  weight: 3,  primary: 0x009fe3, accent: 0xe11d48, tail: 0x009fe3 },
 ];
+
+export function pickWeightedAirline(pool = AIRLINES) {
+  const total = pool.reduce((sum, a) => sum + (a.weight || 1), 0);
+  let r = Math.random() * total;
+  for (const a of pool) {
+    r -= a.weight || 1;
+    if (r <= 0) return a;
+  }
+  return pool[0];
+}
 
 export const DESTINATIONS_INTL = [
   { en: 'Los Angeles (LAX)',   jp: 'ロサンゼルス' },
@@ -116,7 +126,7 @@ export const AIRCRAFT_CLASSES = {
   HEAVY: {
     code: 'H',
     label: 'HEAVY',
-    models: ['B789', 'B77W', 'A359'],
+    models: ['B789', 'B77W', 'A359', 'B748', 'A380'],
     scale: 1.25,
     approachSpeed: 11.5,
     minApproachSpeed: 8.0,
@@ -142,8 +152,8 @@ export const AIRCRAFT_CLASSES = {
   LIGHT: {
     code: 'L',
     label: 'LIGHT',
-    models: ['E170', 'CRJ7', 'DH8D'],
-    scale: 0.76,
+    models: ['DH8D', 'ATR72', 'CRJ7', 'E170'],
+    scale: 0.80,
     approachSpeed: 9.0,
     minApproachSpeed: 6.5,
     takeoffAccel: 8.8,
@@ -152,6 +162,12 @@ export const AIRCRAFT_CLASSES = {
     wakeDuration: 7,
     score: 120,
   },
+};
+
+export const TRAFFIC_LEVELS = {
+  LOW:    { label: '少',   intervalMin: 62, intervalRange: 20, maxArr: 2 },
+  NORMAL: { label: '標準', intervalMin: 40, intervalRange: 16, maxArr: 2 },
+  HIGH:   { label: '多',   intervalMin: 22, intervalRange: 12, maxArr: 3 },
 };
 
 export function isWakeDangerous(wakeClass, followerClass) {

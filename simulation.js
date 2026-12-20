@@ -1,5 +1,15 @@
-import { AIRLINES, AIRCRAFT_CLASSES, DESTINATIONS, DESTINATIONS_INTL, RUNWAYS, GATES, isWakeDangerous } from './config.js?v=17';
-import { speakNumber, speakRunway, speakWind } from './audio.js?v=17';
+import {
+  AIRLINES,
+  AIRCRAFT_CLASSES,
+  DESTINATIONS,
+  DESTINATIONS_INTL,
+  RUNWAYS,
+  GATES,
+  TRAFFIC_LEVELS,
+  pickWeightedAirline,
+  isWakeDangerous,
+} from './config.js?v=18';
+import { speakNumber, speakRunway, speakWind } from './audio.js?v=18';
 
 let nextId = 1;
 
@@ -59,13 +69,24 @@ export class ATCSimulation {
     this.gateOccupancy = {};
     GATES.forEach((g) => (this.gateOccupancy[g.id] = null));
 
-    // ゆったりペースのスポーンタイマー & FIDS先読み到着予定便キュー
+    // ゆったりペースのスポーンタイマー & FIDS先読み到着予定便キュー & 統計
     this.simSpeed = 1.0;
+    this.trafficLevel = 'NORMAL'; // LOW | NORMAL | HIGH
     this.autoAtc = false;
     this.autoAtcTimer = 0;
     this.lastArrivalRw = 'C';
     this.upcomingArrivals = [];
     this.nextEmergencyTime = 190;
+
+    this.stats = {
+      totalArr: 0,
+      totalDep: 0,
+      byAirline: {},
+      byClass: { HEAVY: 0, MEDIUM: 0, LIGHT: 0 },
+    };
+    AIRLINES.forEach((a) => {
+      this.stats.byAirline[a.code] = { arr: 0, dep: 0 };
+    });
   }
 
   start() {
@@ -95,8 +116,14 @@ export class ATCSimulation {
   // FIDSに事前表示する「到着予定便」を常に2便先読み保持する
   _createUpcomingArrivalItem(delaySec) {
     const idInfo = this._createFlightIdentity();
-    const rwId = this.lastArrivalRw === 'A' ? 'C' : 'A';
-    this.lastArrivalRw = rwId;
+    // 国際線(T3)はA滑走路(34L/16R)を優先割り当てしてT3へ直接離脱できるようにする
+    let rwId;
+    if (idInfo.airline.terminal === 'T3') {
+      rwId = 'A';
+    } else {
+      rwId = this.lastArrivalRw === 'A' ? 'C' : 'A';
+      this.lastArrivalRw = rwId;
+    }
     return {
       ...idInfo,
       runwayId: rwId,
@@ -185,12 +212,17 @@ export class ATCSimulation {
     const pool = preferredTerminal
       ? AIRLINES.filter((a) => a.terminal === preferredTerminal)
       : AIRLINES;
-    const airline = randomChoice(pool.length ? pool : AIRLINES);
+    const airline = pickWeightedAirline(pool.length ? pool : AIRLINES);
     const num = 100 + Math.floor(Math.random() * 880);
     const roll = Math.random();
     let classKey = 'MEDIUM';
-    if (roll < 0.34) classKey = 'HEAVY';
-    else if (roll > 0.78) classKey = 'LIGHT';
+    if (airline.intl) {
+      // 国際線は大型機(HEAVY: 75%)と中型機(MEDIUM: 25%)のみ（プロペラ機は国内線専用）
+      classKey = roll < 0.75 ? 'HEAVY' : 'MEDIUM';
+    } else {
+      if (roll < 0.36) classKey = 'HEAVY';
+      else if (roll > 0.72) classKey = 'LIGHT';
+    }
     const classSpec = AIRCRAFT_CLASSES[classKey];
     const model = randomChoice(classSpec.models);
     const dest = airline.intl ? randomChoice(DESTINATIONS_INTL) : randomChoice(DESTINATIONS);
@@ -261,10 +293,11 @@ export class ATCSimulation {
 
   // 遠方からゆったり進入してくる着陸機をスポーン（FIDS予定便からの昇格にも対応）
   spawnArrival(isEmergency = false, forceRwId = null, scheduledItem = null) {
+    const tCfg = TRAFFIC_LEVELS[this.trafficLevel] || TRAFFIC_LEVELS.NORMAL;
     const activeArrs = this.aircraft.filter(
       (a) => a.type === 'ARR' && (a.state === 'APPROACH' || a.state === 'FINAL' || a.state === 'FLARE')
     );
-    if (activeArrs.length >= 2 && !isEmergency) return false;
+    if (activeArrs.length >= tCfg.maxArr && !isEmergency) return false;
 
     if (!this.findFreeGate() && !isEmergency) return false;
 
@@ -644,16 +677,22 @@ export class ATCSimulation {
     const wps = [];
 
     if (gate.terminal === 'T3') {
-      // T3国際線ゲート：A側誘導路(-65) → 横断連絡路(Z=42) → T3誘導路(-124) → T3スポット(-138)
-      if (curSide !== 'A') {
-        const crossZ = ac.z < 0 ? -130 : 130;
-        wps.push({ x: curTaxiX, z: crossZ, speed: 12, reverse: false });
-        wps.push({ x: -65, z: crossZ, speed: 12, reverse: false });
+      if (ac.x < -100) {
+        // すでにA滑走路の西側(T3誘導路 X=-124)へ直接離脱済み → そのまま真っ直ぐT3ゲートへ！
+        wps.push({ x: gate.taxiX, z: gate.z, speed: 10.5, reverse: false });
+        wps.push({ x: gate.x, z: gate.z, speed: 6.0, reverse: false, onArrive: 'PARKED_DONE' });
+      } else {
+        // 万が一C滑走路に着陸した国際線機は南北連絡路経由でT3へ
+        if (curSide !== 'A') {
+          const crossZ = ac.z < 0 ? -130 : 130;
+          wps.push({ x: curTaxiX, z: crossZ, speed: 12, reverse: false });
+          wps.push({ x: -65, z: crossZ, speed: 12, reverse: false });
+        }
+        wps.push({ x: -65, z: 42, speed: 11.5, reverse: false });
+        wps.push({ x: gate.taxiX, z: 42, speed: 11.5, reverse: false });
+        wps.push({ x: gate.taxiX, z: gate.z, speed: 10.5, reverse: false });
+        wps.push({ x: gate.x, z: gate.z, speed: 6.0, reverse: false, onArrive: 'PARKED_DONE' });
       }
-      wps.push({ x: -65, z: 42, speed: 11.5, reverse: false });
-      wps.push({ x: gate.taxiX, z: 42, speed: 11.5, reverse: false });
-      wps.push({ x: gate.taxiX, z: gate.z, speed: 10.5, reverse: false });
-      wps.push({ x: gate.x, z: gate.z, speed: 6.0, reverse: false, onArrive: 'PARKED_DONE' });
     } else if (gate.kind !== 'PAX') {
       // 整備格納庫 (M1/M2) または 貨物エプロン (C1)：南北連絡誘導路 (crossZ = ±130) 経由で進入
       wps.push({ x: curTaxiX, z: gate.crossZ, speed: 12, reverse: false });
@@ -848,8 +887,11 @@ export class ATCSimulation {
         const spawned = this.spawnArrival(false, nextItem.runwayId, nextItem);
         if (spawned !== false) {
           this.upcomingArrivals.shift();
-          const lastEta = this.upcomingArrivals.length > 0 ? this.upcomingArrivals[this.upcomingArrivals.length - 1].etaStartSec : 20;
-          this.upcomingArrivals.push(this._createUpcomingArrivalItem(Math.max(42, lastEta + 44 + Math.random() * 14)));
+          const tCfg = TRAFFIC_LEVELS[this.trafficLevel] || TRAFFIC_LEVELS.NORMAL;
+          const lastEta = this.upcomingArrivals.length > 0 ? this.upcomingArrivals[this.upcomingArrivals.length - 1].etaStartSec : 18;
+          this.upcomingArrivals.push(
+            this._createUpcomingArrivalItem(Math.max(tCfg.intervalMin, lastEta + tCfg.intervalMin + Math.random() * tCfg.intervalRange))
+          );
         } else {
           nextItem.etaStartSec = 8;
         }
@@ -1027,6 +1069,9 @@ export class ATCSimulation {
         const bonus = ac.emergency ? 400 : ac.classSpec.score;
         this.score += bonus;
         this.handledCount += 1;
+        this.stats.totalArr += 1;
+        if (this.stats.byAirline[ac.airline.code]) this.stats.byAirline[ac.airline.code].arr += 1;
+        if (this.stats.byClass[ac.classKey] !== undefined) this.stats.byClass[ac.classKey] += 1;
         if (ac.emergency) {
           this.safety = Math.min(100, this.safety + 8);
         }
@@ -1147,8 +1192,9 @@ export class ATCSimulation {
           ac.state = 'TAXI_EXIT';
         }
       } else if (ac.state === 'TAXI_EXIT') {
-        // 滑走路から平行誘導路(rw.taxiX)へ離脱
-        const targetX = rw.taxiX;
+        // 国際線(T3)がA滑走路に着陸した場合は、国内線側ではなくそのまま西側(T3誘導路 X=-124)へ直接離脱！
+        const isIntlDirectWest = ac.airline.terminal === 'T3' && ac.runwayId === 'A';
+        const targetX = isIntlDirectWest ? -124 : rw.taxiX;
         const dx = targetX - ac.x;
         const step = Math.sign(dx) * Math.min(Math.abs(dx), 10 * dt);
         ac.x += step;
@@ -1303,6 +1349,9 @@ export class ATCSimulation {
           this._triggerWake(ac);
           this.score += ac.classSpec.score;
           this.handledCount += 1;
+          this.stats.totalDep += 1;
+          if (this.stats.byAirline[ac.airline.code]) this.stats.byAirline[ac.airline.code].dep += 1;
+          if (this.stats.byClass[ac.classKey] !== undefined) this.stats.byClass[ac.classKey] += 1;
           this.radio.playAlert('success');
           this.radio.transmit({
             role: 'TOWER',

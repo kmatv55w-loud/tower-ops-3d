@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TOWER OPS 3D — リアル航空管制・滑走路運用ゲーム</title>
-  <link rel="stylesheet" href="style.css?v=17" />
+  <link rel="stylesheet" href="style.css?v=18" />
   <script type="importmap">
     {
       "imports": {
@@ -102,6 +102,7 @@
         <button data-speed="1" class="active">1.0x</button>
       </div>
       <button id="btn-auto" class="btn-sm" title="AIによる自動管制モードON/OFF">🤖 AUTO: OFF</button>
+      <button id="btn-stats" class="btn-sm" title="エアライン別離発着統計＆交通量調整">📊 STATS</button>
       <button id="btn-fids" class="btn-sm" title="羽田FIDS発着案内板を表示/非表示">📋 FIDS</button>
       <button id="btn-mute" class="btn-sm" title="無線音声ON/OFF">🔊 無線ON</button>
       <button id="btn-pause" class="btn-sm">⏸</button>
@@ -186,6 +187,44 @@
     </div>
   </section>
 
+  <!-- エアライン別 離発着ダッシュボード & 交通量調整モーダル -->
+  <div id="stats-overlay" class="overlay hidden">
+    <div class="modal stats-modal">
+      <div class="stats-head">
+        <div>
+          <div class="modal-badge">HANEDA OPS ANALYTICS</div>
+          <h2 style="font-family:var(--mono);font-size:20px;">AIRLINE TRAFFIC DASHBOARD</h2>
+        </div>
+        <button id="btn-stats-close" class="btn-sm">✕ 閉じる</button>
+      </div>
+
+      <div class="stats-top-row">
+        <div class="stats-kpi">
+          <span class="label">TOTAL ARRIVALS</span>
+          <span id="stat-total-arr" class="value accent">0</span>
+        </div>
+        <div class="stats-kpi">
+          <span class="label">TOTAL DEPARTURES</span>
+          <span id="stat-total-dep" class="value good">0</span>
+        </div>
+        <div class="stats-kpi">
+          <span class="label">ACTIVE FLIGHTS</span>
+          <span id="stat-active" class="value">0</span>
+        </div>
+        <div class="stats-kpi">
+          <span class="label">TRAFFIC DENSITY（離発着量調整）</span>
+          <div class="seg-control" id="traffic-switcher" style="margin-top:4px;">
+            <button data-traffic="LOW">少（ゆったり）</button>
+            <button data-traffic="NORMAL" class="active">標準</button>
+            <button data-traffic="HIGH">多（ラッシュ）</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="stats-airline-grid" class="stats-airline-grid"></div>
+    </div>
+  </div>
+
   <!-- 開始モーダル -->
   <div id="start-overlay" class="overlay">
     <div class="modal">
@@ -244,6 +283,6 @@
     </div>
   </div>
 
-  <script type="module" src="main.js?v=17"></script>
+  <script type="module" src="main.js?v=18"></script>
 </body>
 </html>

@@ -1094,6 +1094,94 @@ body.multi-view #side-panel {
   border: 1px solid rgba(56, 189, 248, 0.35);
 }
 
+/* ===== エアライン別 統計ダッシュボードモーダル ===== */
+.stats-modal {
+  max-width: 780px;
+  text-align: left;
+}
+
+.stats-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+
+.stats-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.stats-kpi {
+  flex: 1;
+  min-width: 130px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 7px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+.stats-kpi .label {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--text-dim);
+}
+
+.stats-kpi .value {
+  font-family: var(--mono);
+  font-size: 22px;
+  font-weight: 800;
+  margin-top: 2px;
+}
+
+.stats-kpi .value.accent { color: var(--accent); }
+.stats-kpi .value.good { color: var(--good); }
+
+.stats-airline-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  max-height: 310px;
+  overflow-y: auto;
+}
+
+.stat-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.stat-bar-bg {
+  flex: 1;
+  height: 7px;
+  background: rgba(148, 163, 184, 0.16);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.stat-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #22c55e);
+  transition: width 0.2s;
+}
+
+.stat-nums {
+  min-width: 92px;
+  text-align: right;
+  color: #cbd5e1;
+  font-size: 10.5px;
+}
+
 @media (max-width: 900px) {
   #side-panel { width: 250px; }
   #radio-panel { width: calc(100vw - 275px); height: 145px; }

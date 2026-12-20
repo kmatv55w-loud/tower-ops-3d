@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { ATCRadio } from './audio.js?v=17';
-import { AirportScene } from './scene.js?v=17';
-import { ATCSimulation } from './simulation.js?v=17';
+import { AIRLINES } from './config.js?v=18';
+import { ATCRadio } from './audio.js?v=18';
+import { AirportScene } from './scene.js?v=18';
+import { ATCSimulation } from './simulation.js?v=18';
 
 // DOM 参照
 const viewport = document.getElementById('viewport');
@@ -39,6 +40,11 @@ const fidsTimeArr = document.getElementById('fids-time-arr');
 const radarPanel = document.getElementById('radar-panel');
 const radarCanvas = document.getElementById('radar-canvas');
 const radarCtx = radarCanvas ? radarCanvas.getContext('2d') : null;
+const statsOverlay = document.getElementById('stats-overlay');
+const statTotalArr = document.getElementById('stat-total-arr');
+const statTotalDep = document.getElementById('stat-total-dep');
+const statActive = document.getElementById('stat-active');
+const statsAirlineGrid = document.getElementById('stats-airline-grid');
 
 // 無線ログ追加
 function appendRadioLog(msg) {
@@ -545,6 +551,43 @@ function updateHUD() {
       renderRows(arrs) + upcomingRows ||
       '<tr><td colspan="7" style="color:#64748b;text-align:center;">NO ACTIVE FLIGHTS</td></tr>';
   }
+
+  // 統計ダッシュボードが開いている時だけ更新
+  if (statsOverlay && !statsOverlay.classList.contains('hidden')) {
+    renderStatsDashboard();
+  }
+}
+
+function renderStatsDashboard() {
+  statTotalArr.textContent = String(sim.stats.totalArr);
+  statTotalDep.textContent = String(sim.stats.totalDep);
+  statActive.textContent = String(sim.aircraft.length);
+
+  // 現在空港にいる機体も含めた各エアライン別の合計を算出
+  const rows = AIRLINES.map((al) => {
+    const rec = sim.stats.byAirline[al.code] || { arr: 0, dep: 0 };
+    const activeCnt = sim.aircraft.filter((a) => a.airline.code === al.code).length;
+    return {
+      al,
+      arr: rec.arr,
+      dep: rec.dep,
+      activeCnt,
+      total: rec.arr + rec.dep + activeCnt,
+    };
+  }).sort((a, b) => b.total - a.total);
+
+  const maxTotal = Math.max(1, ...rows.map((r) => r.total));
+  statsAirlineGrid.innerHTML = rows
+    .map((r) => {
+      const pct = Math.round((r.total / maxTotal) * 100);
+      return `<div class="stat-row">
+        ${renderAirlineBadge(r.al.code)}
+        <span style="min-width:44px;color:#94a3b8;font-size:10px;">${r.al.terminal}</span>
+        <div class="stat-bar-bg"><div class="stat-bar-fill" style="width:${pct}%"></div></div>
+        <span class="stat-nums">着:${r.arr} 離:${r.dep} (現:${r.activeCnt})</span>
+      </div>`;
+    })
+    .join('');
 }
 
 // ===== UI イベントバインド =====
@@ -606,6 +649,23 @@ document.querySelectorAll('#layout-switcher button').forEach((btn) => {
     scene.setViewLayout(btn.dataset.layout);
     multiviewOverlay.classList.toggle('hidden', !isMulti);
     document.body.classList.toggle('multi-view', isMulti);
+  });
+});
+
+// 統計ダッシュボード開閉 & 交通量切替
+document.getElementById('btn-stats').addEventListener('click', () => {
+  statsOverlay.classList.toggle('hidden');
+  if (!statsOverlay.classList.contains('hidden')) renderStatsDashboard();
+});
+document.getElementById('btn-stats-close').addEventListener('click', () => {
+  statsOverlay.classList.add('hidden');
+});
+document.querySelectorAll('#traffic-switcher button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#traffic-switcher button').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    sim.trafficLevel = btn.dataset.traffic || 'NORMAL';
+    showToast(`交通量を「${btn.textContent}」に変更しました`, 'info');
   });
 });
 

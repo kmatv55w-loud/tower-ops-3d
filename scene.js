@@ -3,7 +3,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=17';
+import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=18';
 
 // 羽田空港島ベース用の高精細地面テクスチャ（落ち着いた空港芝＋舗装ムラ＋排水筋）
 function createHanedaGroundTexture() {
@@ -584,6 +584,7 @@ export class AirportScene {
     this.smokeParticles = [];
     this.wakeVisuals = { A: [], C: [] };
     this.gateTugs = new Map();
+    this.gateServices = new Map();
     this.gseVehicles = [];
     this.roadCars = [];
     this.ships = [];
@@ -1286,6 +1287,7 @@ export class AirportScene {
       tug.add(tugBody, tugCab, towBar, tugBeacon);
       this.scene.add(tug);
       this.gateTugs.set(g.id, { group: tug, homePos, homeRot, beacon: tugBeacon, towBar });
+      this._addGateServiceVehicles(g);
 
       // 5. エプロン高ポール投光器（夜間に駐機場を明るく演出）
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 15, 6), metalMat);
@@ -1336,6 +1338,7 @@ export class AirportScene {
       tug.add(tugBody, tugCab, towBar, tugBeacon);
       this.scene.add(tug);
       this.gateTugs.set(g.id, { group: tug, homePos, homeRot, beacon: tugBeacon, towBar });
+      this._addGateServiceVehicles(g);
     });
 
     // 整備格納庫 (M1/M2) & 貨物エプロン (C1) の専用舗装・リードインライン・貨物コンテナ
@@ -1365,6 +1368,75 @@ export class AirportScene {
       sign.position.set(g.x, 0.07, g.z + (g.kind === 'CARGO' ? 8 : -8));
       this.scene.add(sign);
     });
+  }
+
+  // 高ディテールなケータリングトラック（シザーリフト付き）＆燃料給油車を各ゲートへ配置
+  _addGateServiceVehicles(g) {
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.9 });
+    const whiteBoxMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.4, metalness: 0.65 });
+    const tankSilverMat = new THREE.MeshStandardMaterial({ color: 0xdbe4ee, roughness: 0.22, metalness: 0.78 });
+    const redHazardMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.15, metalness: 0.85 });
+
+    const serviceGroup = new THREE.Group();
+    const isRightFacing = g.parkedHeading < 0;
+    const dirSign = isRightFacing ? 1 : -1;
+
+    // 1. ハイリフト・ケータリングトラック（機体後方ドア側に横付け・シザーリフト上昇状態）
+    const cat = new THREE.Group();
+    cat.position.set(g.x - dirSign * 1.5, 0, g.z + 4.8);
+    cat.rotation.y = isRightFacing ? 0 : Math.PI;
+    const cChassis = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.55, 4.4), metalMat);
+    cChassis.position.y = 0.5;
+    const cCab = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.25, 1.35), whiteBoxMat);
+    cCab.position.set(0, 1.2, -1.5);
+    const cWin = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.5, 0.1), glassMat);
+    cWin.position.set(0, 1.4, -2.18);
+    const scissor1 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.7, 0.16), metalMat);
+    scissor1.position.set(-0.55, 1.35, 0.5);
+    scissor1.rotation.x = 0.45;
+    const scissor2 = scissor1.clone();
+    scissor2.position.x = 0.55;
+    scissor2.rotation.x = -0.45;
+    const cBox = new THREE.Mesh(new THREE.BoxGeometry(1.85, 1.6, 3.6), whiteBoxMat);
+    cBox.position.set(0, 2.55, 0.2);
+    const cStripe = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 3.62), new THREE.MeshBasicMaterial({ color: 0x0284c7 }));
+    cStripe.position.set(0, 2.55, 0.2);
+    cat.add(cChassis, cCab, cWin, scissor1, scissor2, cBox, cStripe);
+
+    // 2. 燃料給油車（フューエルタンカー：主翼下に横付け・金属円筒タンク＋赤警戒線＋黄色回転灯）
+    const fuel = new THREE.Group();
+    fuel.position.set(g.x + dirSign * 0.8, 0, g.z - 5.2);
+    fuel.rotation.y = isRightFacing ? Math.PI / 2 : -Math.PI / 2;
+    const fCab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.3, 1.5), whiteBoxMat);
+    fCab.position.set(0, 0.95, -1.9);
+    const fTank = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 3.8, 14), tankSilverMat);
+    fTank.rotation.x = Math.PI / 2;
+    fTank.position.set(0, 1.25, 0.8);
+    const fBand = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.88, 0.4, 14), redHazardMat);
+    fBand.rotation.x = Math.PI / 2;
+    fBand.position.set(0, 1.25, 0.8);
+    const fBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.22, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+    fBeacon.position.set(0, 1.78, -1.9);
+    fuel.add(fCab, fTank, fBand, fBeacon);
+
+    const whGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.18, 8);
+    whGeo.rotateZ(Math.PI / 2);
+    [cat, fuel].forEach((veh) => {
+      [-0.85, 0.85].forEach((wx) => {
+        [-1.5, 1.4].forEach((wz) => {
+          const wh = new THREE.Mesh(whGeo, tireMat);
+          wh.position.set(wx, 0.26, wz);
+          veh.add(wh);
+        });
+      });
+    });
+
+    serviceGroup.add(cat, fuel);
+    serviceGroup.visible = false;
+    this.scene.add(serviceGroup);
+    this.gateServices.set(g.id, { group: serviceGroup, beacon: fBeacon });
   }
 
   // 大型整備格納庫・消防署・巡回する空港車両(GSE)・東京湾の貨物船＆対岸シルエット
@@ -1883,17 +1955,39 @@ export class AirportScene {
     stripe.position.set(0, 1.0, 0.1);
     group.add(stripe);
 
+    const isProp = ac.model === 'DH8D' || ac.model === 'ATR72';
+    const isQuad = ac.model === 'B748' || ac.model === 'A380';
+    const isRearJet = ac.model === 'CRJ7';
+    const propellers = [];
+
+    if (isQuad) {
+      const upperLen = ac.model === 'A380' ? 6.2 : 3.2;
+      const upperZ = ac.model === 'A380' ? 0.1 : -1.4;
+      const upperDeck = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.65, upperLen, 12), bodyMat);
+      upperDeck.rotation.x = Math.PI / 2;
+      upperDeck.position.set(0, 1.82, upperZ);
+      group.add(upperDeck);
+    }
+
+    const wingY = isProp ? 1.82 : 0.95;
     const wingShape = new THREE.Shape();
-    wingShape.moveTo(0, -1.3);
-    wingShape.lineTo(5.4, 1.2);
-    wingShape.lineTo(5.4, 2.0);
-    wingShape.lineTo(0, 0.9);
+    if (isProp) {
+      wingShape.moveTo(0, -0.8);
+      wingShape.lineTo(5.6, -0.4);
+      wingShape.lineTo(5.6, 0.45);
+      wingShape.lineTo(0, 0.6);
+    } else {
+      wingShape.moveTo(0, -1.3);
+      wingShape.lineTo(5.4, 1.2);
+      wingShape.lineTo(5.4, 2.0);
+      wingShape.lineTo(0, 0.9);
+    }
     wingShape.closePath();
 
     const rightWingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 0.16, bevelEnabled: false });
     rightWingGeo.rotateX(Math.PI / 2);
     const rightWing = new THREE.Mesh(rightWingGeo, wingMat);
-    rightWing.position.set(0.3, 0.95, -0.3);
+    rightWing.position.set(0.3, wingY, -0.3);
     rightWing.castShadow = true;
     group.add(rightWing);
 
@@ -1902,17 +1996,19 @@ export class AirportScene {
     leftWing.position.x = -0.3;
     group.add(leftWing);
 
-    const wletGeo = new THREE.BoxGeometry(0.12, 0.85, 0.55);
-    const rWlet = new THREE.Mesh(wletGeo, tailMat);
-    rWlet.position.set(5.65, 1.3, 1.3);
-    rWlet.rotation.z = -0.25;
-    const lWlet = rWlet.clone();
-    lWlet.position.x = -5.65;
-    lWlet.rotation.z = 0.25;
-    group.add(rWlet, lWlet);
+    if (!isProp) {
+      const wletGeo = new THREE.BoxGeometry(0.12, 0.85, 0.55);
+      const rWlet = new THREE.Mesh(wletGeo, tailMat);
+      rWlet.position.set(5.65, 1.3, 1.3);
+      rWlet.rotation.z = -0.25;
+      const lWlet = rWlet.clone();
+      lWlet.position.x = -5.65;
+      lWlet.rotation.z = 0.25;
+      group.add(rWlet, lWlet);
+    }
 
     const hStab = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.12, 1.0), wingMat);
-    hStab.position.set(0, 1.3, 4.2);
+    hStab.position.set(0, isProp || isRearJet ? 3.55 : 1.3, isProp || isRearJet ? 4.4 : 4.2);
     group.add(hStab);
 
     const vStabShape = new THREE.Shape();
@@ -1937,10 +2033,10 @@ export class AirportScene {
     logoPlateR.position.x = 0.12;
     group.add(logoPlateL, logoPlateR);
 
-    // 双発ターボファンエンジン（金属インレットリング＋内部ファン＋排気コーン＋パイロン）
-    const makeTurbofan = (sideSign) => {
+    const makeTurbofan = (px, py, pz, scale = 1.0) => {
       const eng = new THREE.Group();
-      eng.position.set(sideSign * 2.25, 0.72, -0.2);
+      eng.position.set(px, py, pz);
+      eng.scale.setScalar(scale);
       const nacelle = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.39, 1.75, 14), bodyMat);
       nacelle.rotation.x = Math.PI / 2;
       const inletRing = new THREE.Mesh(
@@ -1954,16 +2050,45 @@ export class AirportScene {
       );
       fanCore.rotation.y = Math.PI;
       fanCore.position.z = -0.86;
-      const exhaust = new THREE.Mesh(
-        new THREE.ConeGeometry(0.3, 0.65, 10),
-        engineMat
-      );
+      const exhaust = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.65, 10), engineMat);
       exhaust.rotation.x = Math.PI / 2;
       exhaust.position.z = 1.05;
       eng.add(nacelle, inletRing, fanCore, exhaust);
       return eng;
     };
-    group.add(makeTurbofan(-1), makeTurbofan(1));
+
+    if (isProp) {
+      [-2.1, 2.1].forEach((px) => {
+        const nac = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 2.2, 10), bodyMat);
+        nac.rotation.x = Math.PI / 2;
+        nac.position.set(px, 1.68, -0.6);
+        const propHub = new THREE.Group();
+        propHub.position.set(px, 1.68, -1.78);
+        const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.55, 8), engineMat);
+        spinner.rotation.x = -Math.PI / 2;
+        const bladeMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+        const b1 = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.14, 0.05), bladeMat);
+        const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.3, 0.05), bladeMat);
+        const disc = new THREE.Mesh(
+          new THREE.CircleGeometry(1.15, 16),
+          new THREE.MeshBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+        );
+        propHub.add(spinner, b1, b2, disc);
+        group.add(nac, propHub);
+        propellers.push(propHub);
+      });
+    } else if (isQuad) {
+      group.add(
+        makeTurbofan(-1.95, 0.72, -0.35, 0.92),
+        makeTurbofan(1.95, 0.72, -0.35, 0.92),
+        makeTurbofan(-3.75, 0.8, 0.45, 0.88),
+        makeTurbofan(3.75, 0.8, 0.45, 0.88)
+      );
+    } else if (isRearJet) {
+      group.add(makeTurbofan(-1.08, 1.48, 2.8, 0.78), makeTurbofan(1.08, 1.48, 2.8, 0.78));
+    } else {
+      group.add(makeTurbofan(-2.25, 0.72, -0.2, 1.0), makeTurbofan(2.25, 0.72, -0.2, 1.0));
+    }
 
     // 主翼下のフラップトラックフェアリング（リアルな旅客機ディテール）
     const flapGeo = new THREE.ConeGeometry(0.11, 1.2, 6);
@@ -2004,7 +2129,7 @@ export class AirportScene {
     group.add(landingBeam);
 
     group.scale.setScalar(s);
-    group.userData = { aircraftId: ac.id, strobeL, strobeR, landingBeam, gearGroup, strobePhase: Math.random() * Math.PI * 2 };
+    group.userData = { aircraftId: ac.id, strobeL, strobeR, landingBeam, gearGroup, propellers, strobePhase: Math.random() * Math.PI * 2 };
     // 子メッシュからもクリック判定で機体IDを辿れるように設定
     group.traverse((child) => {
       if (child.isMesh) child.userData.aircraftId = ac.id;
@@ -2296,6 +2421,11 @@ export class AirportScene {
       if (mesh.userData.gearGroup) {
         mesh.userData.gearGroup.visible = !(ac.y > 10 && (ac.state === 'CLIMB' || ac.state === 'GO_AROUND'));
       }
+      if (mesh.userData.propellers && mesh.userData.propellers.length > 0 && ac.state !== 'AT_GATE') {
+        mesh.userData.propellers.forEach((p) => {
+          p.rotation.z += dt * 36;
+        });
+      }
 
       if (ac.id === selectedId) selectedAc = ac;
     });
@@ -2371,6 +2501,21 @@ export class AirportScene {
         tugObj.group.rotation.y = tugObj.homeRot;
         tugObj.beacon.visible = false;
         tugObj.towBar.visible = false;
+      }
+    }
+
+    // ゲート駐機中・折り返し準備中の機体にケータリング車＆給油車を横付け表示
+    const parkedGateIds = new Set();
+    aircraftList.forEach((ac) => {
+      if ((ac.state === 'PARKED_DONE' || ac.state === 'AT_GATE') && ac.gateId) {
+        parkedGateIds.add(ac.gateId);
+      }
+    });
+    for (const [gateId, srv] of this.gateServices.entries()) {
+      const active = parkedGateIds.has(gateId);
+      srv.group.visible = active;
+      if (active) {
+        srv.beacon.visible = Math.sin(this.elapsed * 10) > 0;
       }
     }
 
