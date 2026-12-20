@@ -1,5 +1,5 @@
-import { AIRLINES, AIRCRAFT_CLASSES, DESTINATIONS, RUNWAYS, GATES, isWakeDangerous } from './config.js?v=9';
-import { speakNumber, speakRunway, speakWind } from './audio.js?v=9';
+import { AIRLINES, AIRCRAFT_CLASSES, DESTINATIONS, RUNWAYS, GATES, isWakeDangerous } from './config.js?v=14';
+import { speakNumber, speakRunway, speakWind } from './audio.js?v=14';
 
 let nextId = 1;
 

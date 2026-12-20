@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { ATCRadio } from './audio.js?v=9';
-import { AirportScene } from './scene.js?v=9';
-import { ATCSimulation } from './simulation.js?v=9';
+import { ATCRadio } from './audio.js?v=14';
+import { AirportScene } from './scene.js?v=14';
+import { ATCSimulation } from './simulation.js?v=14';
 
 // DOM 参照
 const viewport = document.getElementById('viewport');

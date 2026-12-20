@@ -3,49 +3,39 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=9';
+import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=14';
 
-// 羽田空港 (RJTT: 35.5494, 139.7798) の実写衛星航空写真タイル (5x5 = 1280x1280) を合成
-function createHanedaSatelliteTexture() {
-  const grid = 5;
-  const tileSize = 256;
-  const size = grid * tileSize;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
+// 羽田空港島ベース用の高精細地面テクスチャ（落ち着いた空港芝＋舗装ムラ＋排水筋）
+function createHanedaGroundTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#333d36';
+  ctx.fillRect(0, 0, 512, 512);
 
-  // 読み込み前の落ち着いた東京湾ベース
-  ctx.fillStyle = '#152232';
-  ctx.fillRect(0, 0, size, size);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.anisotropy = 8;
-  tex.colorSpace = THREE.SRGBColorSpace;
-
-  const zoom = 15;
-  const lat = 35.5494;
-  const lon = 139.7798;
-  const n = Math.pow(2, zoom);
-  const cx = Math.floor(((lon + 180) / 360) * n);
-  const latRad = (lat * Math.PI) / 180;
-  const cy = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
-  const half = Math.floor(grid / 2);
-
-  for (let dy = -half; dy <= half; dy++) {
-    for (let dx = -half; dx <= half; dx++) {
-      const tx = cx + dx;
-      const ty = cy + dy;
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        ctx.drawImage(img, (dx + half) * tileSize, (dy + half) * tileSize, tileSize, tileSize);
-        // 周辺を海へ自然にフェードさせるビネット縁取り
-        tex.needsUpdate = true;
-      };
-      img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${ty}/${tx}`;
-    }
+  // 微妙な土壌・草地の明暗パッチ
+  for (let i = 0; i < 6000; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const g = 46 + Math.floor(Math.random() * 24);
+    ctx.fillStyle = `rgba(${Math.floor(g * 0.82)}, ${g}, ${Math.floor(g * 0.8)}, 0.45)`;
+    ctx.fillRect(x, y, 4, 4);
   }
+  // 空港特有のメンテナンス区画線・排水溝の細い筋
+  ctx.strokeStyle = 'rgba(28, 34, 30, 0.35)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 512; i += 32) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 512);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(14, 18);
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -572,52 +562,50 @@ export class AirportScene {
     water.position.y = -1.6;
     this.scene.add(water);
 
-    // 実写・羽田空港（RJTT）の高解像度衛星航空写真マップ（羽田の滑走路方位 337° に合わせて回転配置）
-    const satTex = createHanedaSatelliteTexture();
-    const satPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(1480, 1480),
-      new THREE.MeshStandardMaterial({
-        map: satTex,
-        roughness: 0.88,
-        metalness: 0.08,
-      })
-    );
-    satPlane.rotation.x = -Math.PI / 2;
-    satPlane.rotation.z = (23 * Math.PI) / 180; // 羽田の滑走路方位を3D座標の南北軸へ合わせる
-    satPlane.position.set(-15, -0.35, 10);
-    satPlane.receiveShadow = true;
-    this.scene.add(satPlane);
+    // 1. 本物の羽田空港の多角形人工島（西：多摩川斜め岸壁、北：B滑走路突出、東：東京湾直線護岸）
+    const groundTex = createHanedaGroundTexture();
+    const islandShape = new THREE.Shape();
+    // Shapeの(x, y)は rotateX(-PI/2) 後に (x, -y) -> Z = -y になる
+    islandShape.moveTo(-175, -165); // 南西（多摩川河口・国際線T3南側）
+    islandShape.lineTo(-195,  45);  // 西（T3西側・多摩川沿い）
+    islandShape.lineTo(-145, 225);  // 北西（A滑走路北端・整備地区）
+    islandShape.lineTo(  55, 255);  // 北（B滑走路北側）
+    islandShape.lineTo( 142, 195);  // 北東（C滑走路北端）
+    islandShape.lineTo( 142, -195); // 南東（C滑走路南端・東京湾側）
+    islandShape.lineTo( -55, -210); // 南（貨物・燃料タンクエリア）
+    islandShape.closePath();
 
-    // 空港3Dエリアの薄いコンクリート縁取り（衛星写真の上に自然に馴染ませる）
-    const grassTex = createGrassTexture();
-    const island = new THREE.Mesh(
-      new THREE.BoxGeometry(270, 0.4, 410),
-      new THREE.MeshStandardMaterial({
-        map: grassTex,
-        roughness: 0.96,
-        transparent: true,
-        opacity: 0.42,
-      })
+    const islandGeo = new THREE.ExtrudeGeometry(islandShape, { depth: 2.0, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.6, bevelSegments: 2 });
+    islandGeo.rotateX(-Math.PI / 2);
+    const islandMesh = new THREE.Mesh(
+      islandGeo,
+      new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.94, metalness: 0.04 })
     );
-    island.position.set(0, -0.2, 0);
-    island.receiveShadow = true;
-    this.scene.add(island);
+    islandMesh.position.y = -2.32;
+    islandMesh.receiveShadow = true;
+    this.scene.add(islandMesh);
 
-    // 護岸コンクリート
-    const seawall = new THREE.Mesh(
-      new THREE.BoxGeometry(274, 0.5, 414),
-      new THREE.MeshStandardMaterial({ color: 0x4b525c, roughness: 0.9, transparent: true, opacity: 0.65 })
+    // 護岸コンクリート縁取り（羽田の防波堤）
+    const wallGeo = new THREE.ExtrudeGeometry(islandShape, { depth: 1.5, bevelEnabled: false });
+    wallGeo.rotateX(-Math.PI / 2);
+    const wallMesh = new THREE.Mesh(
+      wallGeo,
+      new THREE.MeshStandardMaterial({ color: 0x525a66, roughness: 0.9 })
     );
-    seawall.position.set(0, -0.3, 0);
-    this.scene.add(seawall);
+    wallMesh.scale.set(1.012, 1, 1.012);
+    wallMesh.position.y = -1.85;
+    this.scene.add(wallMesh);
 
-    // 遠景の東京湾・品川/お台場方面のシティライト
+    // 2. 羽田名物：B滑走路 (04/22・北側斜め横断) & 海上桟橋の D滑走路 (05/23・南東沖)
+    this._buildHanedaExtraRunwaysAndFacilities();
+
+    // 3. 遠景の東京湾・川崎/お台場方面の対岸シルエット＆シティライト
     const cityGeo = new THREE.BufferGeometry();
     const cityPos = [];
-    for (let i = 0; i < 360; i++) {
+    for (let i = 0; i < 420; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const dist = 520 + Math.random() * 320;
-      cityPos.push(Math.cos(angle) * dist, 1 + Math.random() * 16, Math.sin(angle) * dist);
+      const dist = 540 + Math.random() * 340;
+      cityPos.push(Math.cos(angle) * dist, 1 + Math.random() * 18, Math.sin(angle) * dist);
     }
     cityGeo.setAttribute('position', new THREE.Float32BufferAttribute(cityPos, 3));
     this.cityLights = new THREE.Points(
@@ -625,6 +613,129 @@ export class AirportScene {
       new THREE.PointsMaterial({ color: 0xffd28a, size: 2.6, transparent: true, opacity: 0.82 })
     );
     this.scene.add(this.cityLights);
+  }
+
+  // 羽田のランドマーク（B滑走路・海上桟橋D滑走路・第3ターミナルT3・白い航空燃料タンク群）
+  _buildHanedaExtraRunwaysAndFacilities() {
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.82 });
+    const taxiMat = new THREE.MeshStandardMaterial({ color: 0x2e333c, roughness: 0.9 });
+    const whiteTankMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.15 });
+    const yellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+
+    // --- B滑走路 (04/22)：北側エリアを東西に斜め配置 (Z ≈ -208) ---
+    const rwyBTex = createRunwayTexture('22 ', '04 ');
+    const rwyB = new THREE.Mesh(
+      new THREE.PlaneGeometry(12.5, 220),
+      new THREE.MeshStandardMaterial({ map: rwyBTex, roughness: 0.84 })
+    );
+    rwyB.rotation.order = 'YXZ';
+    rwyB.rotation.x = -Math.PI / 2;
+    rwyB.rotation.y = Math.PI / 2 + 0.14;
+    rwyB.position.set(-12, 0.06, -206);
+    rwyB.receiveShadow = true;
+    this.scene.add(rwyB);
+
+    // --- D滑走路 (05/23)：南東の東京湾沖に浮かぶ人工島＋海上桟橋連絡誘導路！---
+    const dGroup = new THREE.Group();
+    dGroup.position.set(175, 0, 265);
+    dGroup.rotation.y = Math.PI / 2 - 0.18;
+
+    const dIsland = new THREE.Mesh(
+      new THREE.BoxGeometry(36, 2.2, 235),
+      new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 })
+    );
+    dIsland.position.y = -0.6;
+    dGroup.add(dIsland);
+
+    const rwyDTex = createRunwayTexture('23 ', '05 ');
+    const rwyD = new THREE.Mesh(
+      new THREE.PlaneGeometry(13, 220),
+      new THREE.MeshStandardMaterial({ map: rwyDTex, roughness: 0.84 })
+    );
+    rwyD.rotation.x = -Math.PI / 2;
+    rwyD.position.y = 0.55;
+    dGroup.add(rwyD);
+
+    // D滑走路の桟橋橋脚（海面から支える無数の支柱）
+    for (let dz = -105; dz <= 105; dz += 18) {
+      [-14, 0, 14].forEach((dx) => {
+        const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.7, 3.0, 6), concreteMat);
+        pile.position.set(dx, -2.1, dz);
+        dGroup.add(pile);
+      });
+    }
+    this.scene.add(dGroup);
+
+    // 本島とD滑走路を結ぶ海上連絡誘導路桟橋（羽田のシンボル！）
+    const dLink = new THREE.Mesh(new THREE.BoxGeometry(10, 1.0, 95), taxiMat);
+    dLink.position.set(112, 0.2, 212);
+    dLink.rotation.y = -0.35;
+    this.scene.add(dLink);
+    const dLinkLine = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 92), yellowMat);
+    dLinkLine.rotation.x = -Math.PI / 2;
+    dLinkLine.rotation.z = 0.35;
+    dLinkLine.position.set(112, 0.73, 212);
+    this.scene.add(dLinkLine);
+
+    // --- 国際線 第3ターミナル (T3)：A滑走路の西側 (X = -152, Z = 15) ---
+    const t3Apron = new THREE.Mesh(
+      new THREE.PlaneGeometry(52, 118),
+      new THREE.MeshStandardMaterial({ color: 0x3f4652, roughness: 0.88 })
+    );
+    t3Apron.rotation.x = -Math.PI / 2;
+    t3Apron.position.set(-148, 0.03, 15);
+    this.scene.add(t3Apron);
+
+    const t3Main = new THREE.Mesh(
+      new THREE.BoxGeometry(16, 11, 78),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.55, metalness: 0.25 })
+    );
+    t3Main.position.set(-164, 5.5, 15);
+    t3Main.castShadow = true;
+    this.scene.add(t3Main);
+
+    const t3Glass = new THREE.Mesh(
+      new THREE.BoxGeometry(16.4, 5.2, 72),
+      new THREE.MeshStandardMaterial({
+        map: createTerminalFacadeTexture(false),
+        emissiveMap: createTerminalFacadeTexture(false),
+        emissive: 0x7dd3fc,
+        emissiveIntensity: 0.45,
+        roughness: 0.2,
+        metalness: 0.7,
+      })
+    );
+    t3Glass.position.set(-164, 5.8, 15);
+    this.scene.add(t3Glass);
+
+    const t3Sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(24, 4.4),
+      new THREE.MeshBasicMaterial({
+        map: createSignTexture('TERMINAL 3 INTL', '#0f172a', '#e2e8f0', 340, 64, 30),
+        side: THREE.DoubleSide,
+      })
+    );
+    t3Sign.rotation.x = -Math.PI / 2;
+    t3Sign.rotation.z = -Math.PI / 2;
+    t3Sign.position.set(-164, 11.15, 15);
+    this.scene.add(t3Sign);
+
+    // T3 ボーディングブリッジ（4基）
+    for (let i = -1; i <= 2; i++) {
+      const pbb = new THREE.Mesh(new THREE.BoxGeometry(11, 2.0, 2.0), whiteTankMat);
+      pbb.position.set(-151, 3.2, 15 + i * 20 - 10);
+      this.scene.add(pbb);
+    }
+
+    // --- 南端の白い航空燃料タンク群（羽田名物タンクファーム：8基）---
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 4; col++) {
+        const tank = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 5.6, 16), whiteTankMat);
+        tank.position.set(-55 + col * 11.5, 2.8, 180 + row * 11.5);
+        tank.castShadow = true;
+        this.scene.add(tank);
+      }
+    }
   }
 
   _buildRunwaysAndTaxiways() {
@@ -1194,105 +1305,8 @@ export class AirportScene {
     buildTunnelPortal(0, -63, 0);
     buildTunnelPortal(0, 63, Math.PI);
 
-    // 2. 多摩川対岸（川崎・大田区側）の広大な陸地＆市街地シルエット
-    const shoreLand = new THREE.Mesh(
-      new THREE.BoxGeometry(360, 2.8, 1250),
-      new THREE.MeshStandardMaterial({ color: 0x222933, roughness: 0.95 })
-    );
-    shoreLand.position.set(-495, -1.2, 0);
-    this.scene.add(shoreLand);
-
-    const shoreWall = new THREE.Mesh(new THREE.BoxGeometry(4, 2.0, 1250), concreteMat);
-    shoreWall.position.set(-315, -1.1, 0);
-    this.scene.add(shoreWall);
-
-    // 対岸の工場・ビル群シルエット（リアリティ大幅アップ）
-    const bldMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
-    for (let i = 0; i < 65; i++) {
-      const bw = 10 + Math.random() * 20;
-      const bh = 6 + Math.random() * 24;
-      const bd = 10 + Math.random() * 22;
-      const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), bldMat);
-      b.position.set(-345 - Math.random() * 180, bh / 2 - 0.2, (Math.random() - 0.5) * 860);
-      this.scene.add(b);
-    }
-
-    // 3. 羽田空港（西側 X = -135）と多摩川対岸（X = -325）を完全に繋ぐ斜張橋（多摩川スカイブリッジ風）
-    const bridgeZ = 188;
-    const bridgeStartX = -340;
-    const bridgeEndX = -135;
-    const bridgeLen = bridgeEndX - bridgeStartX;
-    const bridgeMidX = (bridgeStartX + bridgeEndX) / 2;
-    const bridgeY = 6.8;
-
-    const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(bridgeLen, 1.0, 11.5), roadMat);
-    bridgeDeck.position.set(bridgeMidX, bridgeY, bridgeZ);
-    bridgeDeck.castShadow = true;
-    this.scene.add(bridgeDeck);
-
-    // 橋のガードレール
-    [-5.5, 5.5].forEach((dz) => {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(bridgeLen, 0.9, 0.35), concreteMat);
-      rail.position.set(bridgeMidX, bridgeY + 0.7, bridgeZ + dz);
-      this.scene.add(rail);
-    });
-
-    // 斜張橋の白い主塔（2基）とワイヤーケーブル
-    [-270, -205].forEach((tx) => {
-      const pylonL = new THREE.Mesh(new THREE.BoxGeometry(1.8, 30, 1.8), whiteMat);
-      pylonL.position.set(tx, 15, bridgeZ - 5.2);
-      const pylonR = pylonL.clone();
-      pylonR.position.z = bridgeZ + 5.2;
-      const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, 11.4), whiteMat);
-      crossBeam.position.set(tx, 26, bridgeZ);
-      this.scene.add(pylonL, pylonR, crossBeam);
-
-      // ケーブル（前後4本ずつ）
-      [-34, -22, -12, 12, 22, 34].forEach((offset) => {
-        const dx = offset;
-        const dy = 21;
-        const cLen = Math.hypot(dx, dy);
-        const cable = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.08, 0.08, cLen, 4),
-          whiteMat
-        );
-        cable.position.set(tx + dx / 2, bridgeY + dy / 2 + 1.5, bridgeZ - 5.0);
-        cable.rotation.z = Math.atan2(dx, dy);
-        const cableR = cable.clone();
-        cableR.position.z = bridgeZ + 5.0;
-        this.scene.add(cable, cableR);
-      });
-    });
-
-    // 橋の街灯
-    for (let x = bridgeStartX + 15; x <= bridgeEndX - 15; x += 26) {
-      const lp = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 4.8, 6), poleMat);
-      lp.position.set(x, bridgeY + 2.6, bridgeZ);
-      const bulb = new THREE.Mesh(
-        new THREE.BoxGeometry(0.5, 0.25, 1.8),
-        new THREE.MeshBasicMaterial({ color: 0xffe4b5 })
-      );
-      bulb.position.set(x, bridgeY + 5.0, bridgeZ);
-      this.scene.add(lp, bulb);
-      this.nightLights.push(bulb);
-    }
-
-    // 空港側の橋の端（X = -135）に空港地下アクセスへの接続トンネルポータルを設置（空中で消えない！）
-    const westPortal = new THREE.Group();
-    westPortal.position.set(-134, bridgeY - 1.5, bridgeZ);
-    const wArch = new THREE.Mesh(new THREE.BoxGeometry(6, 5.2, 13), concreteMat);
-    wArch.position.y = 2.5;
-    const wHole = new THREE.Mesh(new THREE.BoxGeometry(6.3, 3.2, 9.5), darkHoleMat);
-    wHole.position.y = 1.9;
-    westPortal.add(wArch, wHole);
-    this.scene.add(westPortal);
-
-    // 対岸陸地側の高速道路接続（X = -340 からさらに陸地奥へ）
-    const shoreRoad = new THREE.Mesh(new THREE.BoxGeometry(120, 1.0, 11.5), roadMat);
-    shoreRoad.position.set(-400, bridgeY, bridgeZ);
-    this.scene.add(shoreRoad);
-
-    // 道路を走る車列（中央トンネル区間 & 斜張橋区間）
+    // 2. 道路を走る車列（中央トンネル区間：T1とT2の間 Z = -60 ～ +60、両端トンネルで自然に出入り）
+    //    ※周辺の川崎・多摩川・橋・D滑走路は実寸1:1の羽田衛星写真にそのまま映っているため、偽物の陸地箱は置かない
     const carColors = [0xf8fafc, 0x94a3b8, 0x334155, 0x1d4ed8, 0xd97706, 0xb91c1c, 0x0f766e];
     const headMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
     const tailMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
@@ -1313,7 +1327,6 @@ export class AirportScene {
       body.position.y = h / 2 + 0.28;
       grp.add(body);
 
-      // 乗用車はキャビン段差、バスは側面の窓ガラス帯
       if (!isBus) {
         const cabin = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, 0.5, len * 0.52), glassMat);
         cabin.position.set(0, h + 0.42, -dir * 0.12);
@@ -1324,7 +1337,6 @@ export class AirportScene {
         grp.add(busWin);
       }
 
-      // 4輪タイヤ
       const wheelGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.18, 8);
       wheelGeo.rotateZ(Math.PI / 2);
       [-w / 2, w / 2].forEach((wx) => {
@@ -1342,25 +1354,14 @@ export class AirportScene {
       grp.add(hl, tl);
 
       const startPos = minPos + Math.random() * (maxPos - minPos);
-      if (axis === 'Z') {
-        grp.position.set(laneCoord, yBase, startPos);
-      } else {
-        grp.rotation.y = Math.PI / 2;
-        grp.position.set(startPos, yBase, laneCoord);
-      }
+      grp.position.set(laneCoord, yBase, startPos);
       this.scene.add(grp);
       this.roadCars.push({ group: grp, axis, minPos, maxPos, dir, speed });
     };
 
-    // 中央トンネル間の車列（Z = -60 ～ +60、両端トンネルで自然に出入り）
     for (let i = 0; i < 4; i++) {
       spawnRoadCar('Z', -1.8, 0.1, -60, 60, 1, 11 + Math.random() * 4, i < 2);
       spawnRoadCar('Z', 1.8, 0.1, -60, 60, -1, 11 + Math.random() * 4, i < 2);
-    }
-    // 斜張橋（対岸陸地 X=-430 ～ 空港西トンネル X=-136）を走る車列
-    for (let i = 0; i < 7; i++) {
-      spawnRoadCar('X', bridgeZ - 2.6, bridgeY + 0.55, -430, -136, 1, 22 + Math.random() * 8, i === 0);
-      spawnRoadCar('X', bridgeZ + 2.6, bridgeY + 0.55, -430, -136, -1, 22 + Math.random() * 8, i === 1);
     }
 
     // 4. 東京湾の多彩な船舶往来（尖った船首バウ＋煙突＋厳密な海上航路で上陸バグ完全防止）
@@ -1486,14 +1487,14 @@ export class AirportScene {
       this.ships.push({ group: ship, axis, minPos, maxPos, dir, speed });
     };
 
-    // 空港の人工島 (X:-135..+135, Z:-205..+205) から完全に離れた厳密な海上レーン（上陸不可能！）
-    createVessel('CONTAINER', 'Z', 215, -420, 420, -1, 3.6);
-    createVessel('LNG',       'Z', 275, -420, 420,  1, 2.9);
-    createVessel('FERRY',     'Z', 175, -420, 420,  1, 4.8);
-    createVessel('TUG',       'Z', 165, -360, 360, -1, 5.2);
-    createVessel('CONTAINER', 'Z', 340, -420, 420, -1, 3.2);
-    createVessel('LNG',       'X', -295, -240, 420,  1, 2.8);
-    createVessel('FERRY',     'X',  295, -240, 420, -1, 4.5);
+    // 羽田の人工島・D滑走路から完全に離れた厳密な海上レーン（上陸不可能！）
+    createVessel('CONTAINER', 'Z', 295, -440, 440, -1, 3.6);
+    createVessel('LNG',       'Z', 355, -440, 440,  1, 2.9);
+    createVessel('FERRY',     'Z', 245, -440, 120,  1, 4.8);
+    createVessel('TUG',       'Z', -235, -360, 360, -1, 5.2);
+    createVessel('CONTAINER', 'Z', 405, -440, 440, -1, 3.2);
+    createVessel('LNG',       'X', -325, -240, 420,  1, 2.8);
+    createVessel('FERRY',     'X',  365, -260, 420, -1, 4.5);
   }
 
   _buildRunwayLighting() {
