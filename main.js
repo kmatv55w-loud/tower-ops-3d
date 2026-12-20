@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { AIRLINES } from './config.js?v=21';
-import { ATCRadio } from './audio.js?v=21';
-import { AirportScene } from './scene.js?v=21';
-import { ATCSimulation } from './simulation.js?v=21';
+import { AIRLINES } from './config.js?v=24';
+import { ATCRadio } from './audio.js?v=24';
+import { AirportScene } from './scene.js?v=24';
+import { ATCSimulation } from './simulation.js?v=24';
 
 // DOM 参照
 const viewport = document.getElementById('viewport');
@@ -243,6 +243,9 @@ function renderCommandPanel(force = false) {
       const rwyA = sim.getRunwayName('A');
       addCmd(`PUSHBACK → RWY 05 (D滑走路・海上離陸)`, 'good', false, () =>
         sim.commandPushbackAndTaxi(ac.id, 'D')
+      );
+      addCmd(`PUSHBACK → RWY 22 (B滑走路・北側離陸)`, '', false, () =>
+        sim.commandPushbackAndTaxi(ac.id, 'B')
       );
       addCmd(`PUSHBACK → RWY ${rwyC} (C滑走路)`, '', false, () =>
         sim.commandPushbackAndTaxi(ac.id, 'C')
@@ -858,10 +861,10 @@ function renderRadarMap(nowMs) {
   radarCtx.strokeStyle = '#94a3b8';
   radarCtx.lineWidth = 3;
   [
-    [-95, -150, -95, 150], // A
-    [95, -150, 95, 150],   // C
-    [-115, -205, 95, -205], // B
-    [45, 258, 245, 192],   // D (05/23)
+    [-95, -150, -95, 150],   // A
+    [95, -150, 95, 150],     // C
+    [-162, -172, 42, -242],  // B (04/22 完全分離配置)
+    [45, 258, 245, 192],     // D (05/23)
   ].forEach(([x1, z1, x2, z2]) => {
     const p1 = toMap(x1, z1);
     const p2 = toMap(x2, z2);

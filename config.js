@@ -27,6 +27,26 @@ export const RUNWAYS = {
     exitsNorth: [-42, -102],
     exitsSouth: [42, 102],
   },
+  // B滑走路 (04/22：北側エリア・A/C滑走路北端Z=-150より北へ完全分離配置)
+  B: {
+    id: 'B',
+    isAngled: true,
+    northName: '22', // 北東(42, -242) -> 南西(-162, -172) 方向
+    southName: '04', // 南西(-162, -172) -> 北東(42, -242) 方向
+    startX: 42,
+    startZ: -242,
+    endX: -162,
+    endZ: -172,
+    centerX: -60,
+    centerZ: -207,
+    holdX: 45,
+    holdZ: -224,
+    length: 216,
+    width: 13.0,
+    dirX: -0.9459,
+    dirZ: 0.3245,
+    heading: 1.9013, // Math.atan2(204, -70) -> 機首(-Z)が南西22方向(-0.9459, +0.3245)を向く
+  },
   // D滑走路 (05/23：南東沖の海上桟橋滑走路・羽田の離陸専用運用に対応)
   D: {
     id: 'D',
@@ -61,9 +81,9 @@ export const GATES = [
   { id: 'G105', label: 'Gate 105 (T3 INTL)', terminal: 'T3', kind: 'PAX', side: 'A', x: -138, z: -15, taxiX: -124, parkedHeading: Math.PI / 2 },
   { id: 'G106', label: 'Gate 106 (T3 INTL)', terminal: 'T3', kind: 'PAX', side: 'A', x: -138, z: 15,  taxiX: -124, parkedHeading: Math.PI / 2 },
   { id: 'G107', label: 'Gate 107 (T3 INTL)', terminal: 'T3', kind: 'PAX', side: 'A', x: -138, z: 45,  taxiX: -124, parkedHeading: Math.PI / 2 },
-  // 北側 整備格納庫前エプロン（JAL MAINT / ANA MAINT）
-  { id: 'M1',  label: 'JAL Maint Hangar', terminal: 'T1', kind: 'MAINT', side: 'A', x: -40, z: -145, taxiX: -65, crossZ: -130, parkedHeading: 0 },
-  { id: 'M2',  label: 'ANA Maint Hangar', terminal: 'T2', kind: 'MAINT', side: 'C', x: 40,  z: -145, taxiX: 65,  crossZ: -130, parkedHeading: 0 },
+  // 西側 T3北 整備格納庫前エプロン（実物の羽田と同じくA滑走路西側・RWY16/B滑走路と完全非干渉）
+  { id: 'M1',  label: 'JAL Maint Hangar', terminal: 'T1', kind: 'MAINT', side: 'A', x: -140, z: -72,  taxiX: -124, crossZ: -42, parkedHeading: Math.PI / 2 },
+  { id: 'M2',  label: 'ANA Maint Hangar', terminal: 'T2', kind: 'MAINT', side: 'A', x: -140, z: -108, taxiX: -124, crossZ: -42, parkedHeading: Math.PI / 2 },
   // 南側 貨物エプロン（CARGO OPS）
   { id: 'C1',  label: 'Cargo Apron C1',   terminal: 'CARGO', kind: 'CARGO', side: 'C', x: 0,   z: 147,  taxiX: 65,  crossZ: 130,  parkedHeading: Math.PI },
 ];

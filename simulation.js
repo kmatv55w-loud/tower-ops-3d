@@ -8,8 +8,8 @@ import {
   TRAFFIC_LEVELS,
   pickWeightedAirline,
   isWakeDangerous,
-} from './config.js?v=21';
-import { speakNumber, speakRunway, speakWind } from './audio.js?v=21';
+} from './config.js?v=24';
+import { speakNumber, speakRunway, speakWind } from './audio.js?v=24';
 
 let nextId = 1;
 
@@ -58,9 +58,10 @@ export class ATCSimulation {
     this.targetWindSpeed = 10;
     this.nextWindShiftTime = 90;
 
-    // 滑走路ごとの後方乱気流 (A / C / D)
+    // 滑走路ごとの後方乱気流 (A / B / C / D)
     this.wake = {
       A: { remaining: 0, maxDuration: 0, classKey: null, sourceCallsign: '' },
+      B: { remaining: 0, maxDuration: 0, classKey: null, sourceCallsign: '' },
       C: { remaining: 0, maxDuration: 0, classKey: null, sourceCallsign: '' },
       D: { remaining: 0, maxDuration: 0, classKey: null, sourceCallsign: '' },
     };
@@ -163,7 +164,7 @@ export class ATCSimulation {
       return this.aircraft.filter(
         (ac) =>
           ac.id !== excludeId &&
-          ac.runwayId === 'D' &&
+          ac.runwayId === rwId &&
           (ac.state === 'LINING_UP' || ac.state === 'LINEUP_WAIT' || ac.state === 'TAKEOFF_ROLL')
       );
     }
@@ -409,15 +410,15 @@ export class ATCSimulation {
     ac.runwayName = rwyName;
     ac.state = 'PUSHBACK';
 
-    // 経路構築：ゲート(T1/T2/T3)/格納庫/貨物から誘導路へ出て、A / C / D(05海上) 滑走路の待機点へ
+    // 経路構築：ゲート(T1/T2/T3)/格納庫/貨物から誘導路へ出て、A / B(22) / C / D(05海上) 滑走路の待機点へ
     const wps = [];
     let mainTaxiX = gate.taxiX;
-    if (gate.terminal === 'T3') {
+    if (gate.terminal === 'T3' || gate.kind === 'MAINT') {
       wps.push({ x: gate.taxiX, z: gate.z, speed: 5.5, reverse: true, nextState: 'TAXI_OUT' });
-      wps.push({ x: gate.taxiX, z: 42, speed: 10.5, reverse: false });
-      wps.push({ x: -65, z: 42, speed: 11.5, reverse: false });
+      wps.push({ x: gate.taxiX, z: gate.crossZ || 42, speed: 10.5, reverse: false });
+      wps.push({ x: -65, z: gate.crossZ || 42, speed: 11.5, reverse: false });
       mainTaxiX = -65;
-    } else if (gate.kind !== 'PAX') {
+    } else if (gate.kind === 'CARGO') {
       wps.push({ x: gate.x, z: gate.crossZ, speed: 5.5, reverse: true, nextState: 'TAXI_OUT' });
       wps.push({ x: gate.taxiX, z: gate.crossZ, speed: 11.5, reverse: false });
     } else {
@@ -430,6 +431,12 @@ export class ATCSimulation {
         wps.push({ x: 65, z: 130, speed: 12, reverse: false });
       }
       wps.push({ x: 52, z: 195, speed: 11.5, reverse: false });
+      wps.push({ x: rw.holdX, z: rw.holdZ, speed: 8.5, reverse: false, onArrive: 'TAXI_HOLD' });
+    } else if (targetRwId === 'B') {
+      wps.push({ x: mainTaxiX, z: -130, speed: 12, reverse: false });
+      if (mainTaxiX !== 65) {
+        wps.push({ x: 65, z: -130, speed: 12, reverse: false });
+      }
       wps.push({ x: rw.holdX, z: rw.holdZ, speed: 8.5, reverse: false, onArrive: 'TAXI_HOLD' });
     } else {
       wps.push({ x: mainTaxiX, z: holdZ, speed: 11.5, reverse: false });
@@ -676,24 +683,24 @@ export class ATCSimulation {
     const curTaxiX = RUNWAYS[curSide].taxiX;
     const wps = [];
 
-    if (gate.terminal === 'T3') {
+    if (gate.terminal === 'T3' || gate.kind === 'MAINT') {
       if (ac.x < -100) {
-        // すでにA滑走路の西側(T3誘導路 X=-124)へ直接離脱済み → そのまま真っ直ぐT3ゲートへ！
+        // すでにA滑走路西側の誘導路 (X=-124) にいる → そのまま西側を真っ直ぐT3/整備格納庫へ！
         wps.push({ x: gate.taxiX, z: gate.z, speed: 10.5, reverse: false });
         wps.push({ x: gate.x, z: gate.z, speed: 6.0, reverse: false, onArrive: 'PARKED_DONE' });
       } else {
-        // 万が一C滑走路に着陸した国際線機は南北連絡路経由でT3へ
         if (curSide !== 'A') {
           const crossZ = ac.z < 0 ? -130 : 130;
           wps.push({ x: curTaxiX, z: crossZ, speed: 12, reverse: false });
           wps.push({ x: -65, z: crossZ, speed: 12, reverse: false });
         }
-        wps.push({ x: -65, z: 42, speed: 11.5, reverse: false });
-        wps.push({ x: gate.taxiX, z: 42, speed: 11.5, reverse: false });
+        const passZ = gate.kind === 'MAINT' ? -42 : 42;
+        wps.push({ x: -65, z: passZ, speed: 11.5, reverse: false });
+        wps.push({ x: gate.taxiX, z: passZ, speed: 11.5, reverse: false });
         wps.push({ x: gate.taxiX, z: gate.z, speed: 10.5, reverse: false });
         wps.push({ x: gate.x, z: gate.z, speed: 6.0, reverse: false, onArrive: 'PARKED_DONE' });
       }
-    } else if (gate.kind !== 'PAX') {
+    } else if (gate.kind === 'CARGO') {
       // 整備格納庫 (M1/M2) または 貨物エプロン (C1)：南北連絡誘導路 (crossZ = ±130) 経由で進入
       wps.push({ x: curTaxiX, z: gate.crossZ, speed: 12, reverse: false });
       wps.push({ x: gate.x, z: gate.crossZ, speed: 11, reverse: false });
@@ -846,7 +853,7 @@ export class ATCSimulation {
     this.simTime += dt;
 
     // 各滑走路の後方乱気流減衰
-    ['A', 'C', 'D'].forEach((rwId) => {
+    ['A', 'B', 'C', 'D'].forEach((rwId) => {
       if (this.wake[rwId].remaining > 0) {
         this.wake[rwId].remaining = Math.max(0, this.wake[rwId].remaining - dt);
         if (this.wake[rwId].remaining === 0) this.wake[rwId].classKey = null;
@@ -916,7 +923,7 @@ export class ATCSimulation {
     // 離陸待機機（TAXI_HOLD）が同じ位置に重ならないよう誘導路沿いに17 units間隔で自動整列
     const dir = this.getFlowSign();
     const holdZ = -dir * 130;
-    ['A', 'C', 'D'].forEach((rwId) => {
+    ['A', 'B', 'C', 'D'].forEach((rwId) => {
       const rw = RUNWAYS[rwId];
       const holdList = this.aircraft
         .filter((a) => a.type === 'DEP' && a.state === 'TAXI_HOLD' && a.runwayId === rwId)
@@ -927,6 +934,10 @@ export class ATCSimulation {
           tx = rw.holdX + idx * 3.0;
           tz = rw.holdZ - idx * 16;
           desiredH = Math.PI;
+        } else if (rwId === 'B') {
+          tx = rw.holdX + idx * 3.0;
+          tz = rw.holdZ + idx * 16;
+          desiredH = 0;
         } else {
           tx = rw.holdX;
           tz = holdZ;

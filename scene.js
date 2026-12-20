@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=21';
+import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=24';
 
 // 羽田空港島ベース用の高精細地面テクスチャ（落ち着いた空港芝＋舗装ムラ＋排水筋）
 function createHanedaGroundTexture() {
@@ -813,17 +813,17 @@ export class AirportScene {
     water.position.y = -1.6;
     this.scene.add(water);
 
-    // 1. 本物の羽田空港の多角形人工島（西：多摩川斜め岸壁、北：B滑走路突出、東：東京湾直線護岸）
+    // 1. 本物の羽田空港の多角形人工島（B滑走路・西側T3＆整備エリアまで余裕を持って収める輪郭）
     const groundTex = createHanedaGroundTexture();
     const islandShape = new THREE.Shape();
     // Shapeの(x, y)は rotateX(-PI/2) 後に (x, -y) -> Z = -y になる
-    islandShape.moveTo(-175, -165); // 南西（多摩川河口・国際線T3南側）
-    islandShape.lineTo(-195,  45);  // 西（T3西側・多摩川沿い）
-    islandShape.lineTo(-145, 225);  // 北西（A滑走路北端・整備地区）
-    islandShape.lineTo(  55, 255);  // 北（B滑走路北側）
-    islandShape.lineTo( 142, 195);  // 北東（C滑走路北端）
+    islandShape.moveTo(-185, -165); // 南西（多摩川河口・国際線T3南側）
+    islandShape.lineTo(-195,  175); // 西〜北西（T3＆整備格納庫＆B滑走路04端）
+    islandShape.lineTo(-140,  225); // 北西
+    islandShape.lineTo(  65,  265); // 北（B滑走路22端）
+    islandShape.lineTo( 142,  195); // 北東（C滑走路北端）
     islandShape.lineTo( 142, -195); // 南東（C滑走路南端・東京湾側）
-    islandShape.lineTo( -55, -210); // 南（貨物・燃料タンクエリア）
+    islandShape.lineTo( -65, -210); // 南（貨物・燃料タンクエリア）
     islandShape.closePath();
 
     const islandGeo = new THREE.ExtrudeGeometry(islandShape, { depth: 2.0, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.6, bevelSegments: 2 });
@@ -866,117 +866,199 @@ export class AirportScene {
     this.scene.add(this.cityLights);
   }
 
-  // 羽田のランドマーク（B滑走路・海上桟橋D滑走路・第3ターミナルT3・白い航空燃料タンク群）
+  // Googleマップの羽田空港(RJTT)に忠実な B滑走路(04/22)・D滑走路(05/23ツイン桟橋＆誘導路網)・T3・燃料タンクファーム
   _buildHanedaExtraRunwaysAndFacilities() {
     const concreteMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.82 });
-    const taxiMat = new THREE.MeshStandardMaterial({ color: 0x2e333c, roughness: 0.9 });
+    const apronLightMat = new THREE.MeshStandardMaterial({ color: 0x5c626b, roughness: 0.88 });
+    const taxiMat = new THREE.MeshStandardMaterial({ color: 0x2c313a, roughness: 0.9 });
     const whiteTankMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.15 });
     const yellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
 
-    // --- B滑走路 (04/22)：北側エリアを東西に配置 (Z = -205) ＋ A/C平行誘導路からの接続 ---
+    // 任意の2点間を滑らかに繋ぐ誘導路・桟橋ビルダー
+    // ※地上誘導路は必ず PlaneGeometry (y = 0.025)、黄色ラインは y = 0.038 に統一し、
+    //   滑走路本体 (y = 0.065) への物理的なかぶり・突き出しを100%防止する
+    const buildTaxiSegment = (x1, z1, x2, z2, yElev = 0.025, withPiers = false, width = 8.0) => {
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      if (len < 1) return;
+      const angle = Math.atan2(dx, dz);
+      const mx = (x1 + x2) / 2;
+      const mz = (z1 + z2) / 2;
+
+      if (withPiers) {
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(width, 0.9, len), taxiMat);
+        deck.position.set(mx, -0.42, mz); // 上面が y = +0.03 で滑走路(0.065)より下
+        deck.rotation.y = angle;
+        deck.receiveShadow = true;
+        this.scene.add(deck);
+
+        const steps = Math.max(2, Math.floor(len / 14));
+        for (let i = 1; i < steps; i++) {
+          const t = i / steps;
+          const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.8, 3.6, 8), concreteMat);
+          pier.position.set(x1 + dx * t, -1.6, z1 + dz * t);
+          this.scene.add(pier);
+        }
+      } else {
+        const deck = new THREE.Mesh(new THREE.PlaneGeometry(width, len), taxiMat);
+        deck.rotation.order = 'YXZ';
+        deck.rotation.x = -Math.PI / 2;
+        deck.rotation.y = angle;
+        deck.position.set(mx, yElev, mz);
+        deck.receiveShadow = true;
+        this.scene.add(deck);
+      }
+
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.4, len), yellowMat);
+      line.rotation.order = 'YXZ';
+      line.rotation.x = -Math.PI / 2;
+      line.rotation.y = angle;
+      line.position.set(mx, 0.038, mz);
+      this.scene.add(line);
+    };
+
+    // --- 1. B滑走路 (04/22)：RUNWAYS.B の厳密座標（A/C滑走路北端Z=-150より北へ完全分離） ---
+    const rwB = RUNWAYS.B;
+    const rwyBShoulder = new THREE.Mesh(
+      new THREE.PlaneGeometry(rwB.width + 6, rwB.length + 12),
+      new THREE.MeshStandardMaterial({ color: 0x2c3038, roughness: 0.92 })
+    );
+    rwyBShoulder.rotation.order = 'YXZ';
+    rwyBShoulder.rotation.x = -Math.PI / 2;
+    rwyBShoulder.rotation.y = rwB.heading;
+    rwyBShoulder.position.set(rwB.centerX, 0.048, rwB.centerZ);
+    rwyBShoulder.receiveShadow = true;
+    this.scene.add(rwyBShoulder);
+
     const rwyBTex = createRunwayTexture('22 ', '04 ');
     const rwyB = new THREE.Mesh(
-      new THREE.PlaneGeometry(12.5, 210),
+      new THREE.PlaneGeometry(rwB.width, rwB.length),
       new THREE.MeshStandardMaterial({ map: rwyBTex, roughness: 0.84 })
     );
     rwyB.rotation.order = 'YXZ';
     rwyB.rotation.x = -Math.PI / 2;
-    rwyB.rotation.y = Math.PI / 2;
-    rwyB.position.set(-10, 0.06, -205);
+    rwyB.rotation.y = rwB.heading;
+    rwyB.position.set(rwB.centerX, 0.065, rwB.centerZ);
     rwyB.receiveShadow = true;
     this.scene.add(rwyB);
 
-    // A側(X=-65)・C側(X=+65)の平行誘導路を北へ延長してB滑走路へ綺麗に直結
-    [-65, 65].forEach((tx) => {
-      const ext = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 76), taxiMat);
-      ext.rotation.x = -Math.PI / 2;
-      ext.position.set(tx, 0.032, -168);
-      this.scene.add(ext);
-
-      const extLine = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 74), yellowMat);
-      extLine.rotation.x = -Math.PI / 2;
-      extLine.position.set(tx, 0.062, -168);
-      this.scene.add(extLine);
+    // B滑走路の南側平行誘導路（B滑走路から垂直南へ19 units離した完全非干渉ルート）
+    const bTaxOffX = 6, bTaxOffZ = 18;
+    buildTaxiSegment(rwB.startX + bTaxOffX, rwB.startZ + bTaxOffZ, rwB.endX + bTaxOffX, rwB.endZ + bTaxOffZ, 0.025, false, 7.5);
+    // B滑走路と平行誘導路を結ぶ接続誘導路（滑走路南縁でピタッと停止）
+    [0.08, 0.35, 0.65, 0.92].forEach((t) => {
+      const rx = rwB.startX + (rwB.endX - rwB.startX) * t;
+      const rz = rwB.startZ + (rwB.endZ - rwB.startZ) * t;
+      buildTaxiSegment(rx + bTaxOffX * 0.4, rz + bTaxOffZ * 0.4, rx + bTaxOffX, rz + bTaxOffZ, 0.025, false, 6.5);
     });
+    // A側平行誘導路(-65, -130) & C側平行誘導路(65, -130) から B滑走路平行誘導路への滑らかな連絡路
+    buildTaxiSegment(-65, -130, -65, -185, 0.025, false, 8.0);
+    buildTaxiSegment(65, -130, 48, -224, 0.025, false, 8.0);
+    buildTaxiSegment(54, -130, 12, -211.5, 0.025, false, 7.0);
 
-    // --- D滑走路 (05/23)：南東沖の海上桟橋滑走路（RUNWAYS.D の厳密座標と完全一致） ---
+    // --- 2. D滑走路 (05/23)：Googleマップどおりの「ツイン海上連絡桟橋 ＋ 南西ブーツ型誘導路網 ＋ 北東桟橋」 ---
     const rwD = RUNWAYS.D;
     const dGroup = new THREE.Group();
     dGroup.position.set(rwD.centerX, 0, rwD.centerZ);
-    dGroup.rotation.y = rwD.heading; // -Z方向が北東 (05 離陸方向)
+    dGroup.rotation.y = rwD.heading; // -Z方向が北東 (05 離陸方向)、+Zが南西 (05 入口側)
 
+    // 南西側のブーツ型埋立エリア（幅広の誘導路エプロン付き）＋北東側の海上桟橋エリア
+    const dShape = new THREE.Shape();
+    dShape.moveTo(-26, -116); // 南西側（連絡桟橋側へ張り出した幅広エプロン）
+    dShape.lineTo(18, -116);
+    dShape.lineTo(18, 116);   // 北東端 (23側)
+    dShape.lineTo(-16, 116);
+    dShape.lineTo(-16, -20);  // 桟橋から埋立へ広がるくびれ
+    dShape.lineTo(-26, -34);
+    dShape.closePath();
+
+    const dIslandGeo = new THREE.ExtrudeGeometry(dShape, { depth: 1.8, bevelEnabled: false });
+    dIslandGeo.rotateX(-Math.PI / 2);
     const dIsland = new THREE.Mesh(
-      new THREE.BoxGeometry(34, 1.8, rwD.length + 24),
-      new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 })
+      dIslandGeo,
+      new THREE.MeshStandardMaterial({ color: 0x4b535e, roughness: 0.88 })
     );
-    dIsland.position.y = -0.9;
+    dIsland.position.y = -1.8;
+    dIsland.receiveShadow = true;
     dGroup.add(dIsland);
 
+    // D滑走路本体 (05/23)
     const rwyDTex = createRunwayTexture('05 ', '23 ');
     const rwyD = new THREE.Mesh(
       new THREE.PlaneGeometry(rwD.width, rwD.length),
       new THREE.MeshStandardMaterial({ map: rwyDTex, roughness: 0.84 })
     );
     rwyD.rotation.x = -Math.PI / 2;
-    rwyD.position.y = 0.05;
+    rwyD.position.set(2, 0.065, 0);
     rwyD.receiveShadow = true;
     dGroup.add(rwyD);
 
-    // D滑走路の桟橋橋脚（海面から支える無数の支柱群）
-    for (let dz = -100; dz <= 100; dz += 18) {
+    // D滑走路南西側の平行誘導路＆斜め交差誘導路網（滑走路西縁 X=-4.8 でピタッと停止）
+    const addLocalDLink = (x1, z1, x2, z2, w = 6.0) => {
+      const ldx = x2 - x1, ldz = z2 - z1;
+      const ll = Math.hypot(ldx, ldz);
+      const la = Math.atan2(ldx, ldz);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, ll), taxiMat);
+      m.rotation.order = 'YXZ';
+      m.rotation.x = -Math.PI / 2;
+      m.rotation.y = la;
+      m.position.set((x1 + x2) / 2, 0.025, (z1 + z2) / 2);
+      const yl = new THREE.Mesh(new THREE.PlaneGeometry(0.38, ll), yellowMat);
+      yl.rotation.order = 'YXZ';
+      yl.rotation.x = -Math.PI / 2;
+      yl.rotation.y = la;
+      yl.position.set((x1 + x2) / 2, 0.038, (z1 + z2) / 2);
+      dGroup.add(m, yl);
+    };
+    addLocalDLink(-17, 102, -17, 25, 7.0);   // 南西側平行誘導路
+    addLocalDLink(-17, 102, -4.8, 102, 6.5); // 05 端入口
+    addLocalDLink(-17, 74,  -4.8, 63,  6.0); // 斜め高速入口1
+    addLocalDLink(-17, 46,  -4.8, 35,  6.0); // 斜め高速入口2
+    addLocalDLink(-17, 88,  -4.8, 77,  5.5); // X字クロスリンク
+
+    // D滑走路北東側の海上桟橋橋脚（海面から支える支柱群）
+    for (let dz = -108; dz <= 10; dz += 16) {
       [-13, 0, 13].forEach((dx) => {
-        const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.7, 3.0, 6), concreteMat);
+        const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 3.0, 6), concreteMat);
         pile.position.set(dx, -2.3, dz);
         dGroup.add(pile);
       });
     }
     this.scene.add(dGroup);
 
-    // 滑走路・誘導路の精密接続ヘルパー
-    const buildTaxiSegment = (x1, z1, x2, z2, yElev, withPiers) => {
-      const dx = x2 - x1;
-      const dz = z2 - z1;
-      const len = Math.hypot(dx, dz);
-      const angle = Math.atan2(dx, dz);
-      const mx = (x1 + x2) / 2;
-      const mz = (z1 + z2) / 2;
+    // 本島南東角 (65, 130) → 護岸 (52, 195) → D滑走路南西端へ「2本並列ツイン海上連絡桟橋」で直結！
+    buildTaxiSegment(65, 130, 52, 195, 0.036, false, 8.5);
+    buildTaxiSegment(77, 130, 65, 192, 0.036, false, 7.5);
+    // ツイン海上桟橋（行き・帰りの2本並列橋＋橋脚）
+    buildTaxiSegment(52, 195, rwD.holdX, rwD.holdZ, 0.05, true, 8.0);
+    buildTaxiSegment(65, 192, rwD.holdX + 14, rwD.holdZ - 4, 0.05, true, 7.5);
+    buildTaxiSegment(rwD.holdX, rwD.holdZ, rwD.startX, rwD.startZ, 0.05, false, 8.5);
 
-      const deck = new THREE.Mesh(
-        new THREE.BoxGeometry(10.5, withPiers ? 0.9 : 0.08, len + 5),
-        taxiMat
-      );
-      deck.position.set(mx, yElev, mz);
-      deck.rotation.y = angle;
-      this.scene.add(deck);
+    // --- 3. 沖止めオープンスポット舗装エリア（GoogleマップのC滑走路西側・北側整備地区の明るいコンクリート面）---
+    [
+      { x: 35, z: -108, w: 38, d: 38 }, // T2北側オープンスポット
+      { x: 35, z: 108,  w: 38, d: 36 }, // T2南側オープンスポット
+      { x: -35, z: 108, w: 38, d: 36 }, // T1南側オープンスポット
+      { x: -120, z: -90, w: 36, d: 65 }, // T3北側貨物・整備エプロン
+    ].forEach((p) => {
+      const pad = new THREE.Mesh(new THREE.PlaneGeometry(p.w, p.d), apronLightMat);
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(p.x, 0.024, p.z);
+      pad.receiveShadow = true;
+      this.scene.add(pad);
+    });
 
-      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.45, len + 2), yellowMat);
-      line.rotation.order = 'YXZ';
-      line.rotation.x = -Math.PI / 2;
-      line.rotation.y = angle;
-      line.position.set(mx, yElev + (withPiers ? 0.48 : 0.06), mz);
-      this.scene.add(line);
-
-      if (withPiers) {
-        const steps = Math.max(2, Math.floor(len / 16));
-        for (let i = 1; i < steps; i++) {
-          const t = i / steps;
-          const px = x1 + dx * t;
-          const pz = z1 + dz * t;
-          const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.85, 3.4, 8), concreteMat);
-          pier.position.set(px, -1.4, pz);
-          this.scene.add(pier);
-        }
-      }
-    };
-
-    // 本島南東の誘導路 (65, 130) → 護岸 (52, 195) → 海上連絡桟橋 → D滑走路 05 待機点 (43, 244) → 05 入口 (45, 258)
-    buildTaxiSegment(65, 130, 52, 195, 0.035, false);
-    buildTaxiSegment(52, 195, rwD.holdX, rwD.holdZ, 0.04, true);
-    buildTaxiSegment(rwD.holdX, rwD.holdZ, rwD.startX, rwD.startZ, 0.04, false);
-
-    // --- 国際線 第3ターミナル (T3)：A滑走路の西側 (X = -152, Z = 15) ＋ A滑走路横断連絡誘導路 ---
-    [-42, 42].forEach((tz) => {
-      buildTaxiSegment(-95, tz, -128, tz, 0.035, false);
+    // --- 4. 国際線 第3ターミナル (T3) & 西側整備地区：西側平行誘導路(-124、北端はB滑走路平行誘導路-165へ直結) ＋ A滑走路西縁(-102.5)でピタッと止まる連絡誘導路 ---
+    buildTaxiSegment(-124, -165, -124, 92, 0.025, false, 8.0);
+    // A滑走路西縁 (X=-102) 〜 T3平行誘導路 (X=-124) の厳密トリミング接続（滑走路本体には1ミリもかぶらない！）
+    [-102, -42, 42, 72].forEach((tz) => {
+      buildTaxiSegment(-102.5, tz, -124, tz, 0.025, false, 7.5);
+      // 西側滑走路手前停止線（Holding Short Bar）
+      const westHold = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 7.5), yellowMat);
+      westHold.rotation.x = -Math.PI / 2;
+      westHold.position.set(-107, 0.042, tz);
+      this.scene.add(westHold);
     });
     const t3Apron = new THREE.Mesh(
       new THREE.PlaneGeometry(52, 118),
@@ -1102,7 +1184,7 @@ export class AirportScene {
     const taxiMat = new THREE.MeshStandardMaterial({ color: 0x333842, roughness: 0.9 });
     const yellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
 
-    // A滑走路 (34L/16R) & C滑走路 (34R/16L)
+    // A滑走路 (34L/16R) & C滑走路 (34R/16L) — 滑走路本体は最上位レイヤー y = 0.065
     [RUNWAYS.A, RUNWAYS.C].forEach((rw) => {
       const tex = createRunwayTexture(rw.northName, rw.southName);
       const mesh = new THREE.Mesh(
@@ -1110,7 +1192,7 @@ export class AirportScene {
         new THREE.MeshStandardMaterial({ map: tex, roughness: 0.82, metalness: 0.08 })
       );
       mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set(rw.x, 0.05, 0);
+      mesh.position.set(rw.x, 0.065, 0);
       mesh.receiveShadow = true;
       this.scene.add(mesh);
 
@@ -1119,44 +1201,73 @@ export class AirportScene {
         shoulderMat
       );
       shoulder.rotation.x = -Math.PI / 2;
-      shoulder.position.set(rw.x, 0.02, 0);
+      shoulder.position.set(rw.x, 0.048, 0);
       shoulder.receiveShadow = true;
       this.scene.add(shoulder);
 
-      // 隣接平行誘導路
-      const pTaxi = new THREE.Mesh(new THREE.PlaneGeometry(9.5, 310), taxiMat);
-      pTaxi.rotation.x = -Math.PI / 2;
-      pTaxi.position.set(rw.taxiX, 0.03, 0);
-      pTaxi.receiveShadow = true;
-      this.scene.add(pTaxi);
+      // 二重平行誘導路（y = 0.025、黄色ライン y = 0.038 で滑走路より必ず下）
+      const innerOffset = rw.id === 'A' ? 11 : -11;
+      [rw.taxiX, rw.taxiX + innerOffset].forEach((tx, tIdx) => {
+        const pTaxi = new THREE.Mesh(new THREE.PlaneGeometry(tIdx === 0 ? 9.0 : 6.8, 304), taxiMat);
+        pTaxi.rotation.x = -Math.PI / 2;
+        pTaxi.position.set(tx, 0.025, 0);
+        pTaxi.receiveShadow = true;
+        this.scene.add(pTaxi);
 
-      const pLine = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 306), yellowMat);
-      pLine.rotation.x = -Math.PI / 2;
-      pLine.position.set(rw.taxiX, 0.06, 0);
-      this.scene.add(pLine);
+        const pLine = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 300), yellowMat);
+        pLine.rotation.x = -Math.PI / 2;
+        pLine.position.set(tx, 0.038, 0);
+        this.scene.add(pLine);
+      });
 
-      // 滑走路と平行誘導路を結ぶ接続誘導路（両端の離陸口＋中間の離脱誘導路）
-      const midX = (rw.x + rw.taxiX) / 2;
-      const spanW = Math.abs(rw.x - rw.taxiX);
+      // 滑走路端(rw.x ± 7.5)〜平行誘導路(rw.taxiX)を厳密トリミング接続（滑走路本体には一切侵入しない）
+      const inwardDir = rw.id === 'A' ? 1 : -1;
+      const edgeX = rw.x + inwardDir * 7.5;
+      const connSpan = Math.abs(rw.taxiX - edgeX);
+      const connMidX = (edgeX + rw.taxiX) / 2;
       [-130, -102, -42, 42, 102, 130].forEach((z) => {
-        const conn = new THREE.Mesh(new THREE.PlaneGeometry(spanW, 7.5), taxiMat);
+        const conn = new THREE.Mesh(new THREE.PlaneGeometry(connSpan, 7.5), taxiMat);
         conn.rotation.x = -Math.PI / 2;
-        conn.position.set(midX, 0.035, z);
+        conn.position.set(connMidX, 0.025, z);
         conn.receiveShadow = true;
         this.scene.add(conn);
 
-        const line = new THREE.Mesh(new THREE.PlaneGeometry(spanW - 4, 0.4), yellowMat);
+        const line = new THREE.Mesh(new THREE.PlaneGeometry(connSpan, 0.38), yellowMat);
         line.rotation.x = -Math.PI / 2;
-        line.position.set(midX, 0.065, z);
+        line.position.set(connMidX, 0.038, z);
         this.scene.add(line);
 
-        // 離陸待機停止線（Holding Short）
         if (Math.abs(z) === 130) {
-          const holdBar = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 7.5), yellowMat);
+          const holdBar = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 7.5), yellowMat);
           holdBar.rotation.x = -Math.PI / 2;
-          holdBar.position.set(rw.holdX + (rw.id === 'A' ? -4.5 : 4.5), 0.075, z);
+          holdBar.position.set(rw.holdX + (rw.id === 'A' ? -4.5 : 4.5), 0.042, z);
           this.scene.add(holdBar);
         }
+      });
+
+      // 斜め30°高速離脱誘導路（ハイスピードイグジット）も滑走路端(edgeX)でピタッと止める
+      [
+        { z1: -20, z2: -58 },
+        { z1: -68, z2: -106 },
+        { z1: 20,  z2: 58 },
+        { z1: 68,  z2: 106 },
+      ].forEach(({ z1, z2 }) => {
+        const x1 = edgeX;
+        const x2 = rw.taxiX;
+        const dx = x2 - x1, dz = z2 - z1;
+        const len = Math.hypot(dx, dz);
+        const ang = Math.atan2(dx, dz);
+        const hsDeck = new THREE.Mesh(new THREE.PlaneGeometry(6.5, len), taxiMat);
+        hsDeck.rotation.order = 'YXZ';
+        hsDeck.rotation.x = -Math.PI / 2;
+        hsDeck.rotation.y = ang;
+        hsDeck.position.set((x1 + x2) / 2, 0.025, (z1 + z2) / 2);
+        const hsLine = new THREE.Mesh(new THREE.PlaneGeometry(0.36, len), yellowMat);
+        hsLine.rotation.order = 'YXZ';
+        hsLine.rotation.x = -Math.PI / 2;
+        hsLine.rotation.y = ang;
+        hsLine.position.set((x1 + x2) / 2, 0.038, (z1 + z2) / 2);
+        this.scene.add(hsDeck, hsLine);
       });
     });
 
@@ -1171,7 +1282,7 @@ export class AirportScene {
     addRwyMarker('RWY 34R',  95, 13,  160, '#38bdf8');
     addRwyMarker('RWY 16L',  95, 13, -160, '#38bdf8');
     addRwyMarker('RWY 05 (D)', RUNWAYS.D.startX, 13, RUNWAYS.D.startZ + 12, '#facc15');
-    addRwyMarker('RWY 04/22 (B)', -10, 13, -218, '#94a3b8');
+    addRwyMarker('RWY 22 (B)', RUNWAYS.B.startX + 6, 13, RUNWAYS.B.startZ - 10, '#34d399');
 
     // 南北連絡誘導路（A側 X=-65 と C側 X=+65 を結ぶ）
     [-130, 130].forEach((z) => {
@@ -1183,7 +1294,7 @@ export class AirportScene {
 
       const crossLine = new THREE.Mesh(new THREE.PlaneGeometry(130, 0.45), yellowMat);
       crossLine.rotation.x = -Math.PI / 2;
-      crossLine.position.set(0, 0.06, z);
+      crossLine.position.set(0, 0.038, z);
       this.scene.add(crossLine);
     });
 
@@ -1617,21 +1728,29 @@ export class AirportScene {
       this._addGateServiceVehicles(g);
     });
 
-    // 整備格納庫 (M1/M2) & 貨物エプロン (C1) の専用舗装・リードインライン・貨物コンテナ
+    // 整備格納庫 (M1/M2: 西側T3北) & 貨物エプロン (C1: 南側) の専用舗装・リードインライン
     const apronPadMat = new THREE.MeshStandardMaterial({ color: 0x3b414c, roughness: 0.88 });
     GATES.filter((g) => g.kind !== 'PAX').forEach((g) => {
-      const pad = new THREE.Mesh(new THREE.PlaneGeometry(34, 24), apronPadMat);
+      const pad = new THREE.Mesh(new THREE.PlaneGeometry(28, 22), apronPadMat);
       pad.rotation.x = -Math.PI / 2;
-      pad.position.set(g.x, 0.025, g.z);
+      pad.position.set(g.x, 0.015, g.z);
       pad.receiveShadow = true;
       this.scene.add(pad);
 
-      // 南北連絡誘導路(Z = ±130)からスポットへの黄色誘導ライン
-      const lineLen = Math.abs(g.z - g.crossZ);
-      const lead = new THREE.Mesh(new THREE.PlaneGeometry(0.45, lineLen), yellowLineMat);
-      lead.rotation.x = -Math.PI / 2;
-      lead.position.set(g.x, 0.06, (g.z + g.crossZ) / 2);
-      this.scene.add(lead);
+      if (g.kind === 'MAINT') {
+        // 西側平行誘導路(X=-124)から東→西へ格納庫前(X=-140)へ伸びる黄色誘導ライン
+        const lineLen = Math.abs(g.x - g.taxiX);
+        const lead = new THREE.Mesh(new THREE.PlaneGeometry(lineLen, 0.42), yellowLineMat);
+        lead.rotation.x = -Math.PI / 2;
+        lead.position.set((g.x + g.taxiX) / 2, 0.038, g.z);
+        this.scene.add(lead);
+      } else {
+        const lineLen = Math.abs(g.z - g.crossZ);
+        const lead = new THREE.Mesh(new THREE.PlaneGeometry(0.42, lineLen), yellowLineMat);
+        lead.rotation.x = -Math.PI / 2;
+        lead.position.set(g.x, 0.038, (g.z + g.crossZ) / 2);
+        this.scene.add(lead);
+      }
 
       const spotText = g.id;
       const sign = new THREE.Mesh(
@@ -1641,7 +1760,7 @@ export class AirportScene {
         })
       );
       sign.rotation.x = -Math.PI / 2;
-      sign.position.set(g.x, 0.07, g.z + (g.kind === 'CARGO' ? 8 : -8));
+      sign.position.set(g.x, 0.04, g.z + (g.kind === 'CARGO' ? 8 : -7));
       this.scene.add(sign);
     });
   }
@@ -1752,7 +1871,7 @@ export class AirportScene {
     const hangarDoor = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.4 });
 
     // リアルな大型整備格納庫（波形アーチ屋根＋半開き多段スライド扉＋内部整備照明＋鉄骨柱＋屋上換気塔）
-    const addHangar = (x, z, w, h, d, signText, accentHex) => {
+    const addHangar = (x, z, w, h, d, signText, accentHex, rotY = 0) => {
       const grp = new THREE.Group();
       grp.position.set(x, 0, z);
 
@@ -1826,12 +1945,14 @@ export class AirportScene {
       }
 
       grp.add(backWall, leftWall, rightWall, innerFloor, innerGlow, headerBeam, stripe, roofArch, roofSign);
+      if (rotY) grp.rotation.y = rotY;
       this.scene.add(grp);
     };
 
-    addHangar(-40, -165, 36, 14, 28, 'JAL MAINT', 0x991b1b);
-    addHangar(40, -165, 36, 14, 28, 'ANA MAINT', 0x075985);
-    addHangar(0, 168, 42, 12, 24, 'CARGO / OPS', 0x475569);
+    // 実物の羽田と同じく、JAL/ANA大型整備格納庫は「A滑走路西側・T3北の整備地区」へ配置（RWY16/B滑走路と完全非干渉！）
+    addHangar(-168, -72,  32, 13, 24, 'JAL MAINT', 0x991b1b, Math.PI / 2);
+    addHangar(-168, -108, 32, 13, 24, 'ANA MAINT', 0x075985, Math.PI / 2);
+    addHangar(0, 168, 42, 12, 24, 'CARGO / OPS', 0x475569, 0);
 
     // 空港内を巡回する地上車両（GSE：フォローミーカー、燃料タンカー、バゲージ列車）
     const createGSE = (type, pathPoints, speed) => {
@@ -2756,7 +2877,7 @@ export class AirportScene {
       (e) => {
         if (this.cameraMode !== 'OVERVIEW') return;
         e.preventDefault();
-        this.orbit.radius = Math.max(95, Math.min(460, this.orbit.radius + e.deltaY * 0.16));
+        this.orbit.radius = Math.max(95, Math.min(720, this.orbit.radius + e.deltaY * 0.2));
       },
       { passive: false }
     );
