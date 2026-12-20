@@ -577,6 +577,58 @@ html, body {
   color: #fde68a;
 }
 
+/* ===== 左上：2D アプローチレーダー・フライトマップ ===== */
+#radar-panel {
+  position: fixed;
+  top: calc(var(--topbar-h) + 10px);
+  left: 12px;
+  width: 224px;
+  z-index: 15;
+  background: rgba(5, 13, 24, 0.88);
+  border: 1px solid rgba(34, 197, 94, 0.38);
+  border-radius: 8px;
+  backdrop-filter: blur(8px);
+  overflow: hidden;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+}
+
+.radar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 9px;
+  background: rgba(10, 24, 38, 0.85);
+  border-bottom: 1px solid rgba(34, 197, 94, 0.25);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #4ade80;
+  letter-spacing: 0.04em;
+}
+
+.radar-min-btn {
+  background: transparent;
+  border: 1px solid rgba(74, 222, 128, 0.4);
+  color: #86efac;
+  border-radius: 3px;
+  width: 20px;
+  height: 18px;
+  line-height: 1;
+  cursor: pointer;
+  font-weight: 800;
+}
+
+#radar-canvas {
+  display: block;
+  width: 222px;
+  height: 240px;
+  cursor: crosshair;
+}
+
+#radar-panel.collapsed #radar-canvas {
+  display: none;
+}
+
 /* ===== 左下：航空無線ログ ===== */
 #radio-panel {
   position: fixed;

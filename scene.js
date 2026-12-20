@@ -3,7 +3,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=14';
+import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=15';
 
 // 羽田空港島ベース用の高精細地面テクスチャ（落ち着いた空港芝＋舗装ムラ＋排水筋）
 function createHanedaGroundTexture() {
@@ -622,23 +622,36 @@ export class AirportScene {
     const whiteTankMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.15 });
     const yellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
 
-    // --- B滑走路 (04/22)：北側エリアを東西に斜め配置 (Z ≈ -208) ---
+    // --- B滑走路 (04/22)：北側エリアを東西に配置 (Z = -205) ＋ A/C平行誘導路からの接続 ---
     const rwyBTex = createRunwayTexture('22 ', '04 ');
     const rwyB = new THREE.Mesh(
-      new THREE.PlaneGeometry(12.5, 220),
+      new THREE.PlaneGeometry(12.5, 210),
       new THREE.MeshStandardMaterial({ map: rwyBTex, roughness: 0.84 })
     );
     rwyB.rotation.order = 'YXZ';
     rwyB.rotation.x = -Math.PI / 2;
-    rwyB.rotation.y = Math.PI / 2 + 0.14;
-    rwyB.position.set(-12, 0.06, -206);
+    rwyB.rotation.y = Math.PI / 2;
+    rwyB.position.set(-10, 0.06, -205);
     rwyB.receiveShadow = true;
     this.scene.add(rwyB);
 
-    // --- D滑走路 (05/23)：南東の東京湾沖に浮かぶ人工島＋海上桟橋連絡誘導路！---
+    // A側(X=-65)・C側(X=+65)の平行誘導路を北へ延長してB滑走路へ綺麗に直結
+    [-65, 65].forEach((tx) => {
+      const ext = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 76), taxiMat);
+      ext.rotation.x = -Math.PI / 2;
+      ext.position.set(tx, 0.032, -168);
+      this.scene.add(ext);
+
+      const extLine = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 74), yellowMat);
+      extLine.rotation.x = -Math.PI / 2;
+      extLine.position.set(tx, 0.062, -168);
+      this.scene.add(extLine);
+    });
+
+    // --- D滑走路 (05/23)：南東の東京湾沖の人工島＋C側誘導路(X=65, Z=130)から隙間なく繋がる海上連絡桟橋 ---
     const dGroup = new THREE.Group();
-    dGroup.position.set(175, 0, 265);
-    dGroup.rotation.y = Math.PI / 2 - 0.18;
+    dGroup.position.set(175, 0, 260);
+    dGroup.rotation.y = Math.PI / 2 - 0.16;
 
     const dIsland = new THREE.Mesh(
       new THREE.BoxGeometry(36, 2.2, 235),
@@ -656,7 +669,7 @@ export class AirportScene {
     rwyD.position.y = 0.55;
     dGroup.add(rwyD);
 
-    // D滑走路の桟橋橋脚（海面から支える無数の支柱）
+    // D滑走路の桟橋橋脚（海面から支える支柱群）
     for (let dz = -105; dz <= 105; dz += 18) {
       [-14, 0, 14].forEach((dx) => {
         const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.7, 3.0, 6), concreteMat);
@@ -666,18 +679,49 @@ export class AirportScene {
     }
     this.scene.add(dGroup);
 
-    // 本島とD滑走路を結ぶ海上連絡誘導路桟橋（羽田のシンボル！）
-    const dLink = new THREE.Mesh(new THREE.BoxGeometry(10, 1.0, 95), taxiMat);
-    dLink.position.set(112, 0.2, 212);
-    dLink.rotation.y = -0.35;
-    this.scene.add(dLink);
-    const dLinkLine = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 92), yellowMat);
-    dLinkLine.rotation.x = -Math.PI / 2;
-    dLinkLine.rotation.z = 0.35;
-    dLinkLine.position.set(112, 0.73, 212);
-    this.scene.add(dLinkLine);
+    // C側平行誘導路(65, 130) → 護岸南東角(105, 185) → D滑走路西端付近(140, 250) を2区間で滑らかに繋ぐ連絡桟橋
+    const buildTaxiSegment = (x1, z1, x2, z2, yElev, withPiers) => {
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      const angle = Math.atan2(dx, dz);
+      const mx = (x1 + x2) / 2;
+      const mz = (z1 + z2) / 2;
 
-    // --- 国際線 第3ターミナル (T3)：A滑走路の西側 (X = -152, Z = 15) ---
+      const deck = new THREE.Mesh(
+        new THREE.BoxGeometry(10.5, withPiers ? 0.9 : 0.08, len + 4),
+        taxiMat
+      );
+      deck.position.set(mx, yElev, mz);
+      deck.rotation.y = angle;
+      this.scene.add(deck);
+
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.45, len + 2), yellowMat);
+      line.rotation.order = 'YXZ';
+      line.rotation.x = -Math.PI / 2;
+      line.rotation.y = angle;
+      line.position.set(mx, yElev + (withPiers ? 0.48 : 0.06), mz);
+      this.scene.add(line);
+
+      if (withPiers) {
+        const steps = Math.max(2, Math.floor(len / 18));
+        for (let i = 1; i < steps; i++) {
+          const t = i / steps;
+          const px = x1 + dx * t;
+          const pz = z1 + dz * t;
+          const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.85, 3.2, 8), concreteMat);
+          pier.position.set(px, -1.2, pz);
+          this.scene.add(pier);
+        }
+      }
+    };
+    buildTaxiSegment(65, 130, 108, 185, 0.04, false);
+    buildTaxiSegment(108, 185, 148, 252, 0.22, true);
+
+    // --- 国際線 第3ターミナル (T3)：A滑走路の西側 (X = -152, Z = 15) ＋ A滑走路横断連絡誘導路 ---
+    [-42, 42].forEach((tz) => {
+      buildTaxiSegment(-95, tz, -128, tz, 0.035, false);
+    });
     const t3Apron = new THREE.Mesh(
       new THREE.PlaneGeometry(52, 118),
       new THREE.MeshStandardMaterial({ color: 0x3f4652, roughness: 0.88 })
@@ -951,22 +995,22 @@ export class AirportScene {
     skyway.position.set(0, 5.5, 0);
     this.scene.add(skyway);
 
-    // ===== 羽田 新管制塔（中央北側 X=0, Z=-88：白くスラッとした象徴的タワー）=====
+    // ===== 羽田 新管制塔（リアルな高さ比：ターミナルの約2.2倍・全高26.5）=====
     const towerGroup = new THREE.Group();
     towerGroup.position.set(0, 0, -88);
 
     const towerWhite = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45 });
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 4.2, 36, 16), towerWhite);
-    shaft.position.y = 18;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.3, 18.5, 16), towerWhite);
+    shaft.position.y = 9.25;
     shaft.castShadow = true;
     towerGroup.add(shaft);
 
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(6.6, 3.6, 3.6, 16), towerWhite);
-    collar.position.y = 37.2;
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 2.8, 2.4, 16), towerWhite);
+    collar.position.y = 19.4;
     towerGroup.add(collar);
 
     const cabGlass = new THREE.Mesh(
-      new THREE.CylinderGeometry(7.2, 6.4, 4.4, 16),
+      new THREE.CylinderGeometry(5.6, 5.0, 3.2, 16),
       new THREE.MeshStandardMaterial({
         color: 0x1e3a5f,
         emissive: 0x38bdf8,
@@ -975,18 +1019,18 @@ export class AirportScene {
         metalness: 0.9,
       })
     );
-    cabGlass.position.y = 41.0;
+    cabGlass.position.y = 22.0;
     towerGroup.add(cabGlass);
 
-    const cabRoof = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 7.6, 1.8, 16), darkRoofMat);
-    cabRoof.position.y = 44.0;
+    const cabRoof = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 6.0, 1.3, 16), darkRoofMat);
+    cabRoof.position.y = 24.2;
     towerGroup.add(cabRoof);
 
     // 回転ASDEレーダー
     const radarGroup = new THREE.Group();
-    radarGroup.position.y = 46.2;
+    radarGroup.position.y = 25.8;
     const radarBar = new THREE.Mesh(
-      new THREE.BoxGeometry(5.8, 0.85, 0.7),
+      new THREE.BoxGeometry(4.6, 0.65, 0.6),
       new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.4 })
     );
     radarGroup.add(radarBar);
@@ -995,10 +1039,10 @@ export class AirportScene {
 
     // 航空障害灯（赤）
     const beacon = new THREE.Mesh(
-      new THREE.SphereGeometry(0.5, 8, 8),
+      new THREE.SphereGeometry(0.4, 8, 8),
       new THREE.MeshBasicMaterial({ color: 0xff2222 })
     );
-    beacon.position.set(0, 48.0, 0);
+    beacon.position.set(0, 27.2, 0);
     towerGroup.add(beacon);
 
     this.scene.add(towerGroup);
@@ -2114,8 +2158,8 @@ export class AirportScene {
 
     // カメラ更新
     if (this.cameraMode === 'TOWER') {
-      // 管制塔の展望台すぐ前（屋根・ガラスに絶対に干渉しないクリア位置）から360度見渡す
-      const towerPos = new THREE.Vector3(0, 50, -74);
+      // 管制塔の展望室前面（高さ28・屋根やガラスに干渉しない自然な位置）から360度見渡す
+      const towerPos = new THREE.Vector3(0, 29, -76);
       this.camera.position.lerp(towerPos, 0.18);
       const lookDist = 120;
       const lx = towerPos.x + Math.sin(this.towerLook.yaw) * Math.cos(this.towerLook.pitch) * lookDist;

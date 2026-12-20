@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { ATCRadio } from './audio.js?v=14';
-import { AirportScene } from './scene.js?v=14';
-import { ATCSimulation } from './simulation.js?v=14';
+import { ATCRadio } from './audio.js?v=15';
+import { AirportScene } from './scene.js?v=15';
+import { ATCSimulation } from './simulation.js?v=15';
 
 // DOM 参照
 const viewport = document.getElementById('viewport');
@@ -36,6 +36,9 @@ const fidsDepBody = document.getElementById('fids-dep-body');
 const fidsArrBody = document.getElementById('fids-arr-body');
 const fidsTimeDep = document.getElementById('fids-time-dep');
 const fidsTimeArr = document.getElementById('fids-time-arr');
+const radarPanel = document.getElementById('radar-panel');
+const radarCanvas = document.getElementById('radar-canvas');
+const radarCtx = radarCanvas ? radarCanvas.getContext('2d') : null;
 
 // 無線ログ追加
 function appendRadioLog(msg) {
@@ -346,7 +349,9 @@ function renderFlightStrips() {
     stEl.className = `strip-status ${statusCls}`;
     stEl.textContent = getStateLabel(ac);
     div.querySelector('.strip-model').textContent = `${ac.model} (${ac.classSpec.label})`;
-    div.querySelector('.strip-alt').textContent = ac.altitudeFt > 0 ? `${ac.altitudeFt}ft` : 'GND';
+    const eta = sim.getArrivalEtaSeconds(ac);
+    div.querySelector('.strip-alt').textContent =
+      eta !== null ? `ETA ${eta}s • ${ac.altitudeFt}ft` : ac.altitudeFt > 0 ? `${ac.altitudeFt}ft` : 'GND';
 
     // ワンクリック・クイックアクションボタン（変化時のみ更新）
     const quickWrap = div.querySelector('.strip-quick');
@@ -661,6 +666,157 @@ window.addEventListener('resize', () => {
 syncTopBarHeight();
 syncFidsHeight();
 
+// 2D アプローチレーダー・フライトマップ描画（着陸ETA＆全機位置をリアルタイム表示）
+const RADAR_WORLD_RANGE = 520; // ±520 units (約10.4km四方を表示)
+let radarHitPoints = [];
+
+function renderRadarMap(nowMs) {
+  if (!radarCtx || radarPanel.classList.contains('collapsed')) return;
+  const w = radarCanvas.width;
+  const h = radarCanvas.height;
+  const cx = w / 2;
+  const cy = h / 2;
+  const scale = Math.min(w, h) / (RADAR_WORLD_RANGE * 2);
+
+  const toMap = (wx, wz) => ({
+    x: cx + wx * scale,
+    y: cy + wz * scale,
+  });
+
+  // 背景
+  radarCtx.fillStyle = '#040c16';
+  radarCtx.fillRect(0, 0, w, h);
+
+  // 距離レンジリング (2NM / 4NM / 6NM)
+  radarCtx.strokeStyle = 'rgba(34, 197, 94, 0.2)';
+  radarCtx.lineWidth = 1;
+  [140, 280, 420].forEach((rWorld, idx) => {
+    radarCtx.beginPath();
+    radarCtx.arc(cx, cy, rWorld * scale, 0, Math.PI * 2);
+    radarCtx.stroke();
+    radarCtx.fillStyle = 'rgba(74, 222, 128, 0.45)';
+    radarCtx.font = '8px monospace';
+    radarCtx.fillText(`${(idx + 1) * 2}NM`, cx + 3, cy - rWorld * scale + 9);
+  });
+
+  // 回転レーダースイープ線
+  const sweepAngle = ((nowMs / 1000) * 1.1) % (Math.PI * 2);
+  radarCtx.strokeStyle = 'rgba(74, 222, 128, 0.35)';
+  radarCtx.beginPath();
+  radarCtx.moveTo(cx, cy);
+  radarCtx.lineTo(cx + Math.cos(sweepAngle) * w, cy + Math.sin(sweepAngle) * h);
+  radarCtx.stroke();
+
+  // ILS アプローチ進入ライン（破線）
+  const dir = sim.getFlowSign(); // NORTH(-1): +Zから進入, SOUTH(+1): -Zから進入
+  const appStartZ = -dir * 480;
+  const appEndZ = -dir * 150;
+  radarCtx.save();
+  radarCtx.setLineDash([3, 3]);
+  radarCtx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+  [-95, 95].forEach((rx) => {
+    const p1 = toMap(rx, appStartZ);
+    const p2 = toMap(rx, appEndZ);
+    radarCtx.beginPath();
+    radarCtx.moveTo(p1.x, p1.y);
+    radarCtx.lineTo(p2.x, p2.y);
+    radarCtx.stroke();
+  });
+  radarCtx.restore();
+
+  // 滑走路シルエット (A: 34L/16R, C: 34R/16L, B: 04/22, D: 05/23)
+  radarCtx.strokeStyle = '#94a3b8';
+  radarCtx.lineWidth = 3;
+  [
+    [-95, -150, -95, 150], // A
+    [95, -150, 95, 150],   // C
+    [-115, -205, 95, -205], // B
+    [70, 275, 275, 245],   // D
+  ].forEach(([x1, z1, x2, z2]) => {
+    const p1 = toMap(x1, z1);
+    const p2 = toMap(x2, z2);
+    radarCtx.beginPath();
+    radarCtx.moveTo(p1.x, p1.y);
+    radarCtx.lineTo(p2.x, p2.y);
+    radarCtx.stroke();
+  });
+
+  // 滑走路ラベル
+  radarCtx.fillStyle = '#cbd5e1';
+  radarCtx.font = 'bold 9px monospace';
+  const rwyA = sim.getRunwayName('A');
+  const rwyC = sim.getRunwayName('C');
+  const pA = toMap(-95, -dir * 175);
+  const pC = toMap(95, -dir * 175);
+  radarCtx.fillText(rwyA, pA.x - 10, pA.y + 3);
+  radarCtx.fillText(rwyC, pC.x - 10, pC.y + 3);
+
+  // 機体プロット（クリック選択用に座標を記録）
+  radarHitPoints = [];
+  sim.aircraft.forEach((ac) => {
+    const pt = toMap(ac.x, ac.z);
+    radarHitPoints.push({ id: ac.id, x: pt.x, y: pt.y });
+
+    const isSelected = ac.id === sim.selectedId;
+    const color = ac.emergency
+      ? '#ef4444'
+      : ac.type === 'ARR'
+      ? '#38bdf8'
+      : ac.state === 'TAXI_HOLD' || ac.state === 'LINEUP_WAIT'
+      ? '#fb923c'
+      : ac.state === 'AT_GATE'
+      ? '#c084fc'
+      : '#facc15';
+
+    // 選択枠
+    if (isSelected) {
+      radarCtx.strokeStyle = '#ffffff';
+      radarCtx.lineWidth = 1.5;
+      radarCtx.strokeRect(pt.x - 6, pt.y - 6, 12, 12);
+    }
+
+    // 機体ドット
+    radarCtx.fillStyle = color;
+    radarCtx.beginPath();
+    radarCtx.arc(pt.x, pt.y, ac.type === 'ARR' ? 3.5 : 2.8, 0, Math.PI * 2);
+    radarCtx.fill();
+
+    // コールサイン＆着陸ETA
+    const eta = sim.getArrivalEtaSeconds(ac);
+    radarCtx.fillStyle = color;
+    radarCtx.font = 'bold 8.5px monospace';
+    const label = eta !== null ? `${ac.callsign} ${eta}s` : ac.callsign;
+    radarCtx.fillText(label, pt.x + 5, pt.y + 3);
+  });
+}
+
+// レーダーマップ上の機体クリックで選択
+if (radarCanvas) {
+  radarCanvas.addEventListener('click', (e) => {
+    const rect = radarCanvas.getBoundingClientRect();
+    const mx = ((e.clientX - rect.left) / rect.width) * radarCanvas.width;
+    const my = ((e.clientY - rect.top) / rect.height) * radarCanvas.height;
+    let best = null;
+    let bestDist = 18;
+    radarHitPoints.forEach((p) => {
+      const d = Math.hypot(p.x - mx, p.y - my);
+      if (d < bestDist) {
+        bestDist = d;
+        best = p;
+      }
+    });
+    if (best) selectAircraft(best.id);
+  });
+}
+
+const btnRadarToggle = document.getElementById('btn-radar-toggle');
+if (btnRadarToggle) {
+  btnRadarToggle.addEventListener('click', () => {
+    const collapsed = radarPanel.classList.toggle('collapsed');
+    btnRadarToggle.textContent = collapsed ? '+' : '−';
+  });
+}
+
 // ===== メインアニメーションループ =====
 let lastTime = performance.now();
 let uiSyncAccum = 0;
@@ -673,6 +829,7 @@ function animate(now) {
   sim.update(dt);
   scene.update(dt, sim.aircraft, sim.selectedId, sim.wake);
   syncAircraftTags();
+  renderRadarMap(now);
 
   uiSyncAccum += dt;
   if (uiSyncAccum >= 0.2) {

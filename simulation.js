@@ -1,5 +1,5 @@
-import { AIRLINES, AIRCRAFT_CLASSES, DESTINATIONS, RUNWAYS, GATES, isWakeDangerous } from './config.js?v=14';
-import { speakNumber, speakRunway, speakWind } from './audio.js?v=14';
+import { AIRLINES, AIRCRAFT_CLASSES, DESTINATIONS, RUNWAYS, GATES, isWakeDangerous } from './config.js?v=15';
+import { speakNumber, speakRunway, speakWind } from './audio.js?v=15';
 
 let nextId = 1;
 
@@ -120,6 +120,16 @@ export class ATCSimulation {
         ac.state !== 'CLIMB' &&
         ac.state !== 'GO_AROUND'
     );
+  }
+
+  // 着陸機が滑走路末端に到達するまでの残り秒数 (ETA) を算出
+  getArrivalEtaSeconds(ac) {
+    if (!ac || ac.type !== 'ARR' || (ac.state !== 'APPROACH' && ac.state !== 'FINAL')) return null;
+    const rw = RUNWAYS[ac.runwayId];
+    const dir = this.getFlowSign();
+    const thresholdZ = -dir * rw.halfLength;
+    const dist = Math.max(0, (ac.z - thresholdZ) * -dir);
+    return Math.ceil(dist / Math.max(5, ac.speed));
   }
 
   findFreeGate(preferredTerminal = null, preferredKind = 'PAX') {
@@ -802,6 +812,37 @@ export class ATCSimulation {
       }
     }
 
+    // 離陸待機機（TAXI_HOLD）が同じ位置に重ならないよう誘導路沿いに16 units間隔で自動整列
+    const dir = this.getFlowSign();
+    const holdZ = -dir * 130;
+    ['A', 'C'].forEach((rwId) => {
+      const rw = RUNWAYS[rwId];
+      const holdList = this.aircraft
+        .filter((a) => a.type === 'DEP' && a.state === 'TAXI_HOLD' && a.runwayId === rwId)
+        .sort((a, b) => (a.holdArrivedAt || a.id) - (b.holdArrivedAt || b.id));
+      holdList.forEach((ac, idx) => {
+        let tx = rw.holdX;
+        let tz = holdZ;
+        let desiredH = rwId === 'A' ? Math.PI / 2 : -Math.PI / 2;
+        if (idx > 0) {
+          tx = rw.taxiX;
+          tz = holdZ + dir * (idx * 17);
+          desiredH = dir === -1 ? Math.PI : 0; // 待機口へ向かって整列
+        }
+        const dx = tx - ac.x;
+        const dz = tz - ac.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.4) {
+          const step = Math.min(dist, 8.5 * dt);
+          ac.x += (dx / dist) * step;
+          ac.z += (dz / dist) * step;
+          ac.heading = lerpAngle(ac.heading, Math.atan2(-dx, -dz), Math.min(1, dt * 4.5));
+        } else {
+          ac.heading = lerpAngle(ac.heading, desiredH, Math.min(1, dt * 4.5));
+        }
+      });
+    });
+
     const toRemove = [];
     for (const ac of this.aircraft) {
       this._updateAircraft(ac, dt, toRemove);
@@ -902,6 +943,7 @@ export class ATCSimulation {
       if (wp.nextState) ac.state = wp.nextState;
       if (wp.onArrive === 'TAXI_HOLD') {
         ac.state = 'TAXI_HOLD';
+        ac.holdArrivedAt = this.simTime;
         ac.heading = ac.runwayId === 'A' ? Math.PI / 2 : -Math.PI / 2;
         this.radio.transmit({
           role: 'PILOT',

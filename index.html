@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TOWER OPS 3D — リアル航空管制・滑走路運用ゲーム</title>
-  <link rel="stylesheet" href="style.css?v=14" />
+  <link rel="stylesheet" href="style.css?v=15" />
   <script type="importmap">
     {
       "imports": {
@@ -131,6 +131,15 @@
     </section>
   </aside>
 
+  <!-- 左上：2D アプローチレーダー・フライトマップ（着陸ETA・全機位置監視） -->
+  <section id="radar-panel">
+    <div class="radar-header">
+      <span>📡 FLIGHT MAP (APP RADAR)</span>
+      <button id="btn-radar-toggle" class="radar-min-btn" title="表示切替">−</button>
+    </div>
+    <canvas id="radar-canvas" width="220" height="240"></canvas>
+  </section>
+
   <!-- 左下：リアルタイム航空無線ログ -->
   <section id="radio-panel">
     <div class="radio-header">
@@ -232,6 +241,6 @@
     </div>
   </div>
 
-  <script type="module" src="main.js?v=14"></script>
+  <script type="module" src="main.js?v=15"></script>
 </body>
 </html>
