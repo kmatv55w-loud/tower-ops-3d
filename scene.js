@@ -3,7 +3,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=18';
+import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=19';
 
 // 羽田空港島ベース用の高精細地面テクスチャ（落ち着いた空港芝＋舗装ムラ＋排水筋）
 function createHanedaGroundTexture() {
@@ -1003,9 +1003,12 @@ export class AirportScene {
     this.scene.add(apron);
   }
 
+  // 本物の羽田空港シルエット（T1半円アトリウム＆水平ルーバー / T2大曲線アーチ屋根 / 新管制塔レドーム付き）
   _buildHanedaTerminalsAndTower() {
-    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x9ca6b5, roughness: 0.72, metalness: 0.12 });
-    const darkRoofMat = new THREE.MeshStandardMaterial({ color: 0x3e4756, roughness: 0.85 });
+    const wallLightMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.58, metalness: 0.18 });
+    const aluRoofMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.36, metalness: 0.55 });
+    const darkRoofMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.82 });
+    const louverMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.25 });
     const warmFacadeTex = createTerminalFacadeTexture(true);
     const coolFacadeTex = createTerminalFacadeTexture(false);
     const warmGlassMat = new THREE.MeshStandardMaterial({
@@ -1013,52 +1016,67 @@ export class AirportScene {
       emissiveMap: warmFacadeTex,
       emissive: 0xffd28a,
       emissiveIntensity: 0.55,
-      roughness: 0.22,
-      metalness: 0.65,
+      roughness: 0.16,
+      metalness: 0.78,
     });
     const coolGlassMat = new THREE.MeshStandardMaterial({
       map: coolFacadeTex,
       emissiveMap: coolFacadeTex,
       emissive: 0x8fd3ff,
       emissiveIntensity: 0.55,
-      roughness: 0.2,
-      metalness: 0.7,
+      roughness: 0.14,
+      metalness: 0.82,
     });
 
-    // ===== 第1ターミナル（T1・西側・JAL系・落ち着いたえんじ帯）=====
-    const t1 = new THREE.Mesh(new THREE.BoxGeometry(16, 11.2, 132), concreteMat);
-    t1.position.set(-20, 5.6, 0);
-    t1.castShadow = true;
-    t1.receiveShadow = true;
-    this.scene.add(t1);
+    // ===== 第1ターミナル（T1・西側・JAL側）：3段水平ルーバー庇＋中央半円ガラスアトリウム =====
+    const t1Group = new THREE.Group();
+    t1Group.position.set(-20, 0, 0);
 
-    const t1Glass = new THREE.Mesh(new THREE.BoxGeometry(16.3, 6.2, 128), warmGlassMat);
-    t1Glass.position.set(-20, 5.8, 0);
-    this.scene.add(t1Glass);
+    // 本体コア＋ガラスカーテンウォール
+    const t1Core = new THREE.Mesh(new THREE.BoxGeometry(14.8, 10.6, 134), wallLightMat);
+    t1Core.position.y = 5.3;
+    t1Core.castShadow = true;
+    t1Core.receiveShadow = true;
+    const t1Glass = new THREE.Mesh(new THREE.BoxGeometry(15.4, 7.6, 130), warmGlassMat);
+    t1Glass.position.y = 5.4;
+    t1Group.add(t1Core, t1Glass);
 
-    const t1Accent = new THREE.Mesh(
-      new THREE.BoxGeometry(16.5, 0.55, 132),
-      new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.5 })
+    // 羽田T1特有の3段に張り出した白い水平ルーバー庇（単調な箱感を完全に払拭）
+    [3.2, 6.4, 9.6].forEach((ly) => {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(17.2, 0.38, 136), louverMat);
+      fin.position.y = ly;
+      fin.castShadow = true;
+      t1Group.add(fin);
+    });
+    // 控えめなJAL側えんじアクセント帯
+    const t1Band = new THREE.Mesh(
+      new THREE.BoxGeometry(16.0, 0.42, 135),
+      new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.45 })
     );
-    t1Accent.position.set(-20, 9.7, 0);
-    this.scene.add(t1Accent);
+    t1Band.position.y = 10.2;
+    t1Group.add(t1Band);
 
-    [-40, 40].forEach((z) => {
-      const unit = new THREE.Mesh(new THREE.BoxGeometry(8, 1.8, 22), darkRoofMat);
-      unit.position.set(-20, 12.1, z);
-      this.scene.add(unit);
-    });
-    // T1 中央ガラスアトリウム（羽田T1マーケットプレイス風）
-    const t1Atrium = new THREE.Mesh(new THREE.BoxGeometry(19, 13.8, 30), warmGlassMat);
-    t1Atrium.position.set(-20, 6.9, 0);
+    // 中央の半円形ガラスアトリウム（羽田T1マーケットプレイス）
+    const t1Atrium = new THREE.Mesh(new THREE.CylinderGeometry(13.5, 13.5, 13.6, 24), warmGlassMat);
+    t1Atrium.scale.set(0.76, 1, 1.15);
+    t1Atrium.position.set(-1.5, 6.8, 0);
     t1Atrium.castShadow = true;
-    this.scene.add(t1Atrium);
-    const t1AtriumRoof = new THREE.Mesh(new THREE.BoxGeometry(20, 1.0, 31), darkRoofMat);
-    t1AtriumRoof.position.set(-20, 14.2, 0);
-    this.scene.add(t1AtriumRoof);
+    const t1AtriumRoof = new THREE.Mesh(new THREE.CylinderGeometry(14.2, 14.2, 0.7, 24), aluRoofMat);
+    t1AtriumRoof.scale.set(0.78, 1, 1.18);
+    t1AtriumRoof.position.set(-1.5, 13.8, 0);
+    t1Group.add(t1Atrium, t1AtriumRoof);
+
+    // 屋上展望デッキ＆空調プラント
+    [-42, 42].forEach((z) => {
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(11, 1.4, 24), darkRoofMat);
+      deck.position.set(0, 11.3, z);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.25, 25), aluRoofMat);
+      canopy.position.set(0, 12.6, z);
+      t1Group.add(deck, canopy);
+    });
 
     const t1Sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(24, 4.4),
+      new THREE.PlaneGeometry(22, 4.0),
       new THREE.MeshBasicMaterial({
         map: createSignTexture('TERMINAL 1', '#1e293b', '#e2e8f0', 320, 64, 34),
         side: THREE.DoubleSide,
@@ -1066,44 +1084,56 @@ export class AirportScene {
     );
     t1Sign.rotation.x = -Math.PI / 2;
     t1Sign.rotation.z = Math.PI / 2;
-    t1Sign.position.set(-20, 14.8, 0);
-    this.scene.add(t1Sign);
+    t1Sign.position.set(-1.5, 14.22, 0);
+    t1Group.add(t1Sign);
+    this.scene.add(t1Group);
 
-    // ===== 第2ターミナル（T2・東側・ANA系・落ち着いたネイビー帯＋メタリックルーフ）=====
-    const t2 = new THREE.Mesh(new THREE.BoxGeometry(16, 10.8, 132), concreteMat);
-    t2.position.set(20, 5.4, 0);
-    t2.castShadow = true;
-    t2.receiveShadow = true;
-    this.scene.add(t2);
+    // ===== 第2ターミナル（T2・東側・ANA側）：羽田T2の象徴・波打つ大曲線シルバーアーチ屋根 =====
+    const t2Group = new THREE.Group();
+    t2Group.position.set(20, 0, 0);
 
-    const t2UpperRoof = new THREE.Mesh(
-      new THREE.BoxGeometry(10.5, 1.4, 122),
-      new THREE.MeshStandardMaterial({ color: 0x7c8a9e, roughness: 0.45, metalness: 0.42 })
+    const t2Core = new THREE.Mesh(new THREE.BoxGeometry(14.5, 9.8, 134), wallLightMat);
+    t2Core.position.y = 4.9;
+    t2Core.castShadow = true;
+    t2Core.receiveShadow = true;
+    const t2Glass = new THREE.Mesh(new THREE.BoxGeometry(15.6, 8.0, 130), coolGlassMat);
+    t2Glass.position.y = 5.0;
+    t2Group.add(t2Core, t2Glass);
+
+    // 羽田T2名物の曲線ウィングルーフ（断面カーブをZ軸方向へ押し出した流線型大屋根）
+    const roofProfile = new THREE.Shape();
+    roofProfile.moveTo(-9.5, 0);
+    roofProfile.quadraticCurveTo(-2.5, 3.6, 2.0, 3.2);
+    roofProfile.quadraticCurveTo(7.5, 2.6, 10.6, 0.9);
+    roofProfile.lineTo(10.6, 0.2);
+    roofProfile.quadraticCurveTo(6.5, 1.8, 1.5, 2.3);
+    roofProfile.quadraticCurveTo(-3.0, 2.6, -9.5, -0.5);
+    roofProfile.closePath();
+
+    const t2ArchGeo = new THREE.ExtrudeGeometry(roofProfile, { depth: 138, bevelEnabled: false });
+    t2ArchGeo.translate(0, 0, -69);
+    const t2ArchRoof = new THREE.Mesh(t2ArchGeo, aluRoofMat);
+    t2ArchRoof.position.y = 9.8;
+    t2ArchRoof.castShadow = true;
+    t2Group.add(t2ArchRoof);
+
+    // 曲線屋根を支える白いリブアーチフレーム（8本）
+    for (let z = -56; z <= 56; z += 16) {
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(19.6, 0.45, 0.55), louverMat);
+      rib.position.set(0.6, 9.6, z);
+      t2Group.add(rib);
+    }
+
+    // T2 中央展望テラス＆ANAネイビーアクセント帯
+    const t2Band = new THREE.Mesh(
+      new THREE.BoxGeometry(16.2, 0.42, 135),
+      new THREE.MeshStandardMaterial({ color: 0x075985, roughness: 0.45 })
     );
-    t2UpperRoof.position.set(20, 11.5, 0);
-    this.scene.add(t2UpperRoof);
-    // T2 中央ガラスアトリウム
-    const t2Atrium = new THREE.Mesh(new THREE.BoxGeometry(19, 13.5, 30), coolGlassMat);
-    t2Atrium.position.set(20, 6.75, 0);
-    t2Atrium.castShadow = true;
-    this.scene.add(t2Atrium);
-    const t2AtriumRoof = new THREE.Mesh(new THREE.BoxGeometry(20, 1.0, 31), darkRoofMat);
-    t2AtriumRoof.position.set(20, 13.9, 0);
-    this.scene.add(t2AtriumRoof);
-
-    const t2Glass = new THREE.Mesh(new THREE.BoxGeometry(16.3, 6.2, 128), coolGlassMat);
-    t2Glass.position.set(20, 5.6, 0);
-    this.scene.add(t2Glass);
-
-    const t2Accent = new THREE.Mesh(
-      new THREE.BoxGeometry(16.5, 0.55, 132),
-      new THREE.MeshStandardMaterial({ color: 0x075985, roughness: 0.5 })
-    );
-    t2Accent.position.set(20, 9.5, 0);
-    this.scene.add(t2Accent);
+    t2Band.position.y = 9.2;
+    t2Group.add(t2Band);
 
     const t2Sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(24, 4.4),
+      new THREE.PlaneGeometry(22, 4.0),
       new THREE.MeshBasicMaterial({
         map: createSignTexture('TERMINAL 2', '#1e293b', '#e2e8f0', 320, 64, 34),
         side: THREE.DoubleSide,
@@ -1111,71 +1141,108 @@ export class AirportScene {
     );
     t2Sign.rotation.x = -Math.PI / 2;
     t2Sign.rotation.z = -Math.PI / 2;
-    t2Sign.position.set(20, 14.5, 0);
-    this.scene.add(t2Sign);
+    t2Sign.position.set(0, 13.15, 0);
+    t2Group.add(t2Sign);
+    this.scene.add(t2Group);
 
-    // 中央の立体駐車場＆連絡デッキ（T1とT2の間）
-    const parkingMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
+    // 中央の多層立体駐車場＆ガラス連絡スカイウェイ（T1とT2の間）
+    const parkingMat = new THREE.MeshStandardMaterial({ color: 0x566375, roughness: 0.8 });
     [-34, 34].forEach((z) => {
-      const pDeck = new THREE.Mesh(new THREE.BoxGeometry(16, 6.5, 38), parkingMat);
-      pDeck.position.set(0, 3.25, z);
+      const pDeck = new THREE.Mesh(new THREE.BoxGeometry(16, 6.2, 38), parkingMat);
+      pDeck.position.set(0, 3.1, z);
       pDeck.castShadow = true;
       pDeck.receiveShadow = true;
       this.scene.add(pDeck);
+      // 立体駐車場の階層スリット表現
+      [2.0, 4.0].forEach((py) => {
+        const slit = new THREE.Mesh(new THREE.BoxGeometry(16.3, 0.55, 37.5), darkRoofMat);
+        slit.position.set(0, py, z);
+        this.scene.add(slit);
+      });
     });
-    const skyway = new THREE.Mesh(new THREE.BoxGeometry(24, 2.5, 10), coolGlassMat);
-    skyway.position.set(0, 5.5, 0);
-    this.scene.add(skyway);
+    const skyway = new THREE.Mesh(new THREE.BoxGeometry(24, 2.4, 9), coolGlassMat);
+    skyway.position.set(0, 5.8, 0);
+    const skywayRoof = new THREE.Mesh(new THREE.BoxGeometry(24.5, 0.35, 9.6), aluRoofMat);
+    skywayRoof.position.set(0, 7.1, 0);
+    this.scene.add(skyway, skywayRoof);
 
-    // ===== 羽田 新管制塔（リアルな高さ比：ターミナルの約2.2倍・全高26.5）=====
+    // ===== 羽田 新管制塔（実物の優雅なシルエット：縦リブシャフト＋キャットウォーク＋傾斜ガラス展望室＋白レドーム）=====
     const towerGroup = new THREE.Group();
     towerGroup.position.set(0, 0, -88);
 
-    const towerWhite = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45 });
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.3, 18.5, 16), towerWhite);
-    shaft.position.y = 9.25;
+    const towerWhite = new THREE.MeshStandardMaterial({ color: 0xe8edf5, roughness: 0.38, metalness: 0.15 });
+    // 下部基壇（運用棟）
+    const baseBld = new THREE.Mesh(new THREE.BoxGeometry(11, 3.8, 9), wallLightMat);
+    baseBld.position.y = 1.9;
+    towerGroup.add(baseBld);
+
+    // スリムな縦リブ付きメインシャフト
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.8, 17.5, 16), towerWhite);
+    shaft.position.y = 10.6;
     shaft.castShadow = true;
     towerGroup.add(shaft);
+    for (let i = 0; i < 8; i++) {
+      const ang = (i * Math.PI) / 4;
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.28, 16.5, 0.65), aluRoofMat);
+      fin.position.set(Math.cos(ang) * 2.4, 10.6, Math.sin(ang) * 2.4);
+      fin.rotation.y = -ang;
+      towerGroup.add(fin);
+    }
 
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 2.8, 2.4, 16), towerWhite);
-    collar.position.y = 19.4;
-    towerGroup.add(collar);
+    // 展望室下のフレア張り出し＆外周キャットウォーク手すり
+    const flare = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 2.3, 2.6, 12), towerWhite);
+    flare.position.y = 20.1;
+    const catwalk = new THREE.Mesh(new THREE.CylinderGeometry(6.3, 6.1, 0.35, 12), aluRoofMat);
+    catwalk.position.y = 21.5;
+    towerGroup.add(flare, catwalk);
 
+    // 逆テーパー（上側が広い）全面傾斜ガラスの12角形展望室キャブ
     const cabGlass = new THREE.Mesh(
-      new THREE.CylinderGeometry(5.6, 5.0, 3.2, 16),
+      new THREE.CylinderGeometry(6.1, 5.1, 3.1, 12),
       new THREE.MeshStandardMaterial({
-        color: 0x1e3a5f,
+        color: 0x162e4a,
         emissive: 0x38bdf8,
-        emissiveIntensity: 0.45,
-        roughness: 0.1,
-        metalness: 0.9,
+        emissiveIntensity: 0.42,
+        roughness: 0.08,
+        metalness: 0.92,
       })
     );
-    cabGlass.position.y = 22.0;
+    cabGlass.position.y = 23.1;
     towerGroup.add(cabGlass);
 
-    const cabRoof = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 6.0, 1.3, 16), darkRoofMat);
-    cabRoof.position.y = 24.2;
-    towerGroup.add(cabRoof);
+    // 大きく張り出した薄型フラット大庇ルーフ
+    const cabRoof = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 6.8, 0.85, 12), towerWhite);
+    cabRoof.position.y = 25.0;
+    const roofRim = new THREE.Mesh(new THREE.CylinderGeometry(6.9, 6.9, 0.25, 12), darkRoofMat);
+    roofRim.position.y = 24.65;
+    towerGroup.add(cabRoof, roofRim);
 
-    // 回転ASDEレーダー
+    // 屋上の白い球形レーダードーム（レドーム）＋回転ASDEレーダー
+    const radome = new THREE.Mesh(new THREE.SphereGeometry(1.45, 14, 12), towerWhite);
+    radome.position.set(-1.6, 26.3, 0.5);
+    towerGroup.add(radome);
+
     const radarGroup = new THREE.Group();
-    radarGroup.position.y = 25.8;
+    radarGroup.position.set(1.5, 26.4, -0.4);
+    const radarPedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 1.2, 8), aluRoofMat);
+    radarPedestal.position.y = -0.5;
     const radarBar = new THREE.Mesh(
-      new THREE.BoxGeometry(4.6, 0.65, 0.6),
-      new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.4 })
+      new THREE.BoxGeometry(4.4, 0.55, 0.5),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.45 })
     );
-    radarGroup.add(radarBar);
+    radarGroup.add(radarPedestal, radarBar);
     towerGroup.add(radarGroup);
     this.radarDish = radarGroup;
 
-    // 航空障害灯（赤）
+    // 避雷針アンテナ＆赤い航空障害灯
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 2.8, 6), aluRoofMat);
+    mast.position.set(0, 26.8, 0);
     const beacon = new THREE.Mesh(
-      new THREE.SphereGeometry(0.4, 8, 8),
+      new THREE.SphereGeometry(0.32, 8, 8),
       new THREE.MeshBasicMaterial({ color: 0xff2222 })
     );
-    beacon.position.set(0, 27.2, 0);
-    towerGroup.add(beacon);
+    beacon.position.set(0, 28.3, 0);
+    towerGroup.add(mast, beacon);
 
     this.scene.add(towerGroup);
   }
@@ -1880,239 +1947,315 @@ export class AirportScene {
     });
   }
 
-  // 3D旅客機メッシュ生成（航空会社ごとのリアル塗装付き）
+  // 精密3D旅客機メッシュ生成（Lathe流線型胴体・上反角テーパー主翼・パイロン懸架エンジン・レドーム＆アンテナ）
   createAircraftMesh(ac) {
     const group = new THREE.Group();
     const s = ac.classSpec.scale;
 
     const isBlackBody = ac.airline.code === 'SFJ';
-    const fuseTex = createFuselageTexture(isBlackBody, ac.airline.primary);
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: isBlackBody ? 0x181b22 : 0xf4f7fb,
-      roughness: 0.24,
-      metalness: 0.28,
-    });
-    const fuseSideMat = new THREE.MeshStandardMaterial({
-      map: fuseTex,
-      roughness: 0.26,
-      metalness: 0.25,
-    });
-    const wingMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.4, metalness: 0.3 });
-    const tailMat = new THREE.MeshStandardMaterial({
-      color: ac.airline.code === 'JAL' ? 0xf8fafc : ac.airline.tail,
-      roughness: 0.32,
-      metalness: 0.18,
-    });
-    const tailLogoMat = new THREE.MeshBasicMaterial({
-      map: getAirlineTailTexture(ac.airline.code),
-      side: THREE.DoubleSide,
-    });
-    const accentMat = new THREE.MeshStandardMaterial({ color: ac.airline.primary, roughness: 0.35 });
-    const engineMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.6 });
-
-    const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.72, 7.2, 16), fuseSideMat);
-    fuselage.rotation.x = Math.PI / 2;
-    fuselage.rotation.y = Math.PI / 2;
-    fuselage.position.y = 1.25;
-    fuselage.castShadow = true;
-    group.add(fuselage);
-
-    // 着陸脚（ランディングギア：ノーズギア＋メインギア、上昇後に自動格納）
-    const gearGroup = new THREE.Group();
-    const strutMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.6 });
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.9 });
-    const addGear = (gx, gz) => {
-      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.85, 6), strutMat);
-      strut.position.set(gx, 0.42, gz);
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.16, 8), tireMat);
-      wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(gx, 0.22, gz);
-      gearGroup.add(strut, wheel);
-    };
-    addGear(0, -2.9);
-    addGear(-1.25, 0.4);
-    addGear(1.25, 0.4);
-    group.add(gearGroup);
-
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.75, 12, 10), bodyMat);
-    nose.scale.set(1, 0.92, 1.85);
-    nose.position.set(0, 1.08, -3.55);
-    group.add(nose);
-
-    const cockpit = new THREE.Mesh(
-      new THREE.BoxGeometry(0.95, 0.28, 0.65),
-      new THREE.MeshBasicMaterial({ color: 0x0f172a })
-    );
-    cockpit.position.set(0, 1.38, -3.6);
-    group.add(cockpit);
-
-    const tailCone = new THREE.Mesh(new THREE.ConeGeometry(0.72, 2.4, 12), bodyMat);
-    tailCone.rotation.x = Math.PI / 2;
-    tailCone.position.set(0, 1.15, 4.7);
-    group.add(tailCone);
-
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.16, 6.2), accentMat);
-    stripe.position.set(0, 1.0, 0.1);
-    group.add(stripe);
-
     const isProp = ac.model === 'DH8D' || ac.model === 'ATR72';
     const isQuad = ac.model === 'B748' || ac.model === 'A380';
     const isRearJet = ac.model === 'CRJ7';
     const propellers = [];
 
+    const fuseTex = createFuselageTexture(isBlackBody, ac.airline.primary);
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: isBlackBody ? 0x181b22 : 0xf4f7fb,
+      roughness: 0.22,
+      metalness: 0.28,
+    });
+    const fuseSideMat = new THREE.MeshStandardMaterial({
+      map: fuseTex,
+      roughness: 0.24,
+      metalness: 0.26,
+    });
+    const wingMat = new THREE.MeshStandardMaterial({ color: 0xd1d9e4, roughness: 0.32, metalness: 0.36 });
+    const tailMat = new THREE.MeshStandardMaterial({
+      color: ac.airline.code === 'JAL' ? 0xf8fafc : ac.airline.tail,
+      roughness: 0.3,
+      metalness: 0.2,
+    });
+    const tailLogoMat = new THREE.MeshBasicMaterial({
+      map: getAirlineTailTexture(ac.airline.code),
+      side: THREE.DoubleSide,
+    });
+    const accentMat = new THREE.MeshStandardMaterial({ color: ac.airline.primary, roughness: 0.32 });
+    const engineMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.38, metalness: 0.65 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x0b1322, roughness: 0.08, metalness: 0.92 });
+
+    // 1. LatheGeometry による実機比率の流線型胴体（全長 11.4・細長く優美なノーズ＆テール曲線）
+    const profilePts = [
+      new THREE.Vector2(0.0,  -5.65), // ノーズ先端
+      new THREE.Vector2(0.24, -5.35),
+      new THREE.Vector2(0.46, -4.85),
+      new THREE.Vector2(0.62, -4.10), // コクピット付近
+      new THREE.Vector2(0.68, -3.10), // キャビン前端
+      new THREE.Vector2(0.69,  0.00), // 中央
+      new THREE.Vector2(0.68,  2.40), // キャビン後端
+      new THREE.Vector2(0.56,  3.65),
+      new THREE.Vector2(0.36,  4.65),
+      new THREE.Vector2(0.16,  5.40),
+      new THREE.Vector2(0.05,  5.75), // APU排気口
+    ];
+    const fuseGeo = new THREE.LatheGeometry(profilePts, 24);
+    fuseGeo.rotateX(Math.PI / 2); // Latheの+Y軸を+Z(後方)へ、-Yを-Z(ノーズ前方)へ
+    const fuselage = new THREE.Mesh(fuseGeo, bodyMat);
+    fuselage.position.y = 1.28;
+    fuselage.castShadow = true;
+    group.add(fuselage);
+
+    // 客室窓＆チートライン帯（胴体中央キャビン部）
+    const cabinSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.70, 0.70, 5.5, 20, 1, true), fuseSideMat);
+    cabinSleeve.rotation.x = Math.PI / 2;
+    cabinSleeve.rotation.y = Math.PI / 2;
+    cabinSleeve.position.set(0, 1.28, -0.35);
+    group.add(cabinSleeve);
+
+    // 2. 曲面6枚構成のリアルなコクピット風防ウィンドウ（V字カーブ）
+    [-0.32, 0.32].forEach((side) => {
+      const paneFront = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.08), glassMat);
+      paneFront.position.set(side * 0.56, 1.56, -4.55);
+      paneFront.rotation.y = side > 0 ? -0.38 : 0.38;
+      paneFront.rotation.x = -0.32;
+      const paneSide = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.19, 0.38), glassMat);
+      paneSide.position.set(side * 1.15, 1.56, -4.28);
+      paneSide.rotation.y = side > 0 ? -0.18 : 0.18;
+      group.add(paneFront, paneSide);
+    });
+
+    // 3. 胴体上部ディテール（衛星Wi-Fiレドーム＆VHFブレードアンテナ2本＋翼胴フェアリング）
+    const wifiDome = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), bodyMat);
+    wifiDome.scale.set(0.75, 0.42, 2.3);
+    wifiDome.position.set(0, 1.97, 0.8);
+    const ant1 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.28, 0.22), bodyMat);
+    ant1.position.set(0, 2.06, -1.8);
+    const ant2 = ant1.clone();
+    ant2.position.set(0, 2.02, 2.2);
+    const bellyFairing = new THREE.Mesh(new THREE.SphereGeometry(0.72, 12, 10), bodyMat);
+    bellyFairing.scale.set(1.06, 0.65, 2.8);
+    bellyFairing.position.set(0, 0.96, 0.1);
+    group.add(wifiDome, ant1, ant2, bellyFairing);
+
+    // 4発ジャンボ (B748/A380) の2階建てアッパーデッキ造形
     if (isQuad) {
-      const upperLen = ac.model === 'A380' ? 6.2 : 3.2;
-      const upperZ = ac.model === 'A380' ? 0.1 : -1.4;
-      const upperDeck = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.65, upperLen, 12), bodyMat);
+      const upperLen = ac.model === 'A380' ? 6.6 : 3.4;
+      const upperZ = ac.model === 'A380' ? -0.4 : -2.1;
+      const upperDeck = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.62, upperLen, 14), bodyMat);
       upperDeck.rotation.x = Math.PI / 2;
-      upperDeck.position.set(0, 1.82, upperZ);
-      group.add(upperDeck);
+      upperDeck.position.set(0, 1.88, upperZ);
+      const upperNose = new THREE.Mesh(new THREE.SphereGeometry(0.52, 12, 10), bodyMat);
+      upperNose.scale.set(1, 0.88, 1.5);
+      upperNose.position.set(0, 1.86, upperZ - upperLen / 2);
+      group.add(upperDeck, upperNose);
     }
 
-    const wingY = isProp ? 1.82 : 0.95;
+    // 4. 着陸脚（ノーズギア＋メインギア・ダブルタイヤ仕様、離昇後に自動格納）
+    const gearGroup = new THREE.Group();
+    const strutMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.65 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.9 });
+    const addGear = (gx, gz, dual = false) => {
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.88, 6), strutMat);
+      strut.position.set(gx, 0.44, gz);
+      gearGroup.add(strut);
+      const offsets = dual ? [-0.14, 0.14] : [0];
+      offsets.forEach((ox) => {
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.12, 8), tireMat);
+        wheel.rotation.z = Math.PI / 2;
+        wheel.position.set(gx + ox, 0.22, gz);
+        gearGroup.add(wheel);
+      });
+    };
+    addGear(0, -3.7, false);
+    addGear(-1.35, 0.35, true);
+    addGear(1.35, 0.35, true);
+    group.add(gearGroup);
+
+    // 5. 3D立体テーパー主翼 ＋ 実機上反角 (5.5°) ＋ ブレンデッドウイングレット
+    const wingY = isProp ? 1.86 : 1.02;
+    const dihedral = isProp ? 0.02 : 0.095; // 約5.5度の上反角
     const wingShape = new THREE.Shape();
     if (isProp) {
-      wingShape.moveTo(0, -0.8);
-      wingShape.lineTo(5.6, -0.4);
-      wingShape.lineTo(5.6, 0.45);
-      wingShape.lineTo(0, 0.6);
+      wingShape.moveTo(0, -0.75);
+      wingShape.lineTo(6.2, -0.35);
+      wingShape.lineTo(6.2, 0.42);
+      wingShape.lineTo(0, 0.65);
     } else {
-      wingShape.moveTo(0, -1.3);
-      wingShape.lineTo(5.4, 1.2);
-      wingShape.lineTo(5.4, 2.0);
-      wingShape.lineTo(0, 0.9);
+      wingShape.moveTo(0, -1.45);
+      wingShape.lineTo(6.3, 1.55);
+      wingShape.lineTo(6.3, 2.25);
+      wingShape.lineTo(2.4, 1.25);
+      wingShape.lineTo(0, 1.15);
     }
     wingShape.closePath();
 
-    const rightWingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 0.16, bevelEnabled: false });
-    rightWingGeo.rotateX(Math.PI / 2);
-    const rightWing = new THREE.Mesh(rightWingGeo, wingMat);
-    rightWing.position.set(0.3, wingY, -0.3);
-    rightWing.castShadow = true;
-    group.add(rightWing);
+    const makeWingSide = (sideSign) => {
+      const wGrp = new THREE.Group();
+      wGrp.position.set(sideSign * 0.45, wingY, -0.35);
+      wGrp.rotation.z = sideSign * dihedral;
 
-    const leftWing = rightWing.clone();
-    leftWing.scale.x = -1;
-    leftWing.position.x = -0.3;
-    group.add(leftWing);
+      const wGeo = new THREE.ExtrudeGeometry(wingShape, {
+        depth: 0.16,
+        bevelEnabled: true,
+        bevelThickness: 0.04,
+        bevelSize: 0.04,
+        bevelSegments: 2,
+      });
+      wGeo.rotateX(Math.PI / 2);
+      const wMesh = new THREE.Mesh(wGeo, wingMat);
+      if (sideSign < 0) wMesh.scale.x = -1;
+      wMesh.castShadow = true;
+      wGrp.add(wMesh);
 
-    if (!isProp) {
-      const wletGeo = new THREE.BoxGeometry(0.12, 0.85, 0.55);
-      const rWlet = new THREE.Mesh(wletGeo, tailMat);
-      rWlet.position.set(5.65, 1.3, 1.3);
-      rWlet.rotation.z = -0.25;
-      const lWlet = rWlet.clone();
-      lWlet.position.x = -5.65;
-      lWlet.rotation.z = 0.25;
-      group.add(rWlet, lWlet);
-    }
+      if (!isProp) {
+        // 滑らかに反り上がるブレンデッドウイングレット
+        const wlet = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.05, 0.68), tailMat);
+        wlet.position.set(sideSign * 6.38, 0.42, 1.9);
+        wlet.rotation.z = sideSign * -0.28;
+        wlet.rotation.x = 0.18;
+        wGrp.add(wlet);
 
-    const hStab = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.12, 1.0), wingMat);
-    hStab.position.set(0, isProp || isRearJet ? 3.55 : 1.3, isProp || isRearJet ? 4.4 : 4.2);
-    group.add(hStab);
+        // 主翼下のフラップトラックフェアリング（3本ずつ）
+        const flapGeo = new THREE.ConeGeometry(0.1, 1.15, 6);
+        flapGeo.rotateX(Math.PI / 2);
+        [1.7, 3.2, 4.7].forEach((fx) => {
+          const pod = new THREE.Mesh(flapGeo, bodyMat);
+          pod.position.set(sideSign * fx, -0.14, fx * 0.35 + 0.4);
+          wGrp.add(pod);
+        });
+      }
+      return wGrp;
+    };
+    group.add(makeWingSide(1), makeWingSide(-1));
 
+    // 6. 後退角付き水平尾翼（プロペラ機・CRJ7はT字尾翼）
+    const hShape = new THREE.Shape();
+    hShape.moveTo(0, -0.55);
+    hShape.lineTo(2.3, 0.45);
+    hShape.lineTo(2.3, 0.92);
+    hShape.lineTo(0, 0.55);
+    hShape.closePath();
+    const hGeo = new THREE.ExtrudeGeometry(hShape, { depth: 0.09, bevelEnabled: false });
+    hGeo.rotateX(Math.PI / 2);
+    const hY = isProp || isRearJet ? 3.85 : 1.48;
+    const hZ = isProp || isRearJet ? 5.15 : 4.75;
+    const hRight = new THREE.Mesh(hGeo, wingMat);
+    hRight.position.set(0.12, hY, hZ);
+    hRight.rotation.z = 0.08;
+    const hLeft = hRight.clone();
+    hLeft.scale.x = -1;
+    hLeft.position.x = -0.12;
+    hLeft.rotation.z = -0.08;
+    group.add(hRight, hLeft);
+
+    // 7. 垂直尾翼（付け根のドーサルフィン付き優美な後退シルエット＋航空会社ロゴ）
     const vStabShape = new THREE.Shape();
-    vStabShape.moveTo(0, 0);
-    vStabShape.lineTo(1.8, 0);
-    vStabShape.lineTo(2.4, 2.35);
-    vStabShape.lineTo(1.5, 2.35);
+    vStabShape.moveTo(-0.9, 0);    // 前方ドーサルフィン付け根
+    vStabShape.lineTo(2.2, 0);
+    vStabShape.lineTo(2.95, 2.75); // 尾翼頂点後端
+    vStabShape.lineTo(1.95, 2.75); // 尾翼頂点前端
+    vStabShape.lineTo(0.2, 0.55);
     vStabShape.closePath();
-    const vStabGeo = new THREE.ExtrudeGeometry(vStabShape, { depth: 0.16, bevelEnabled: false });
+    const vStabGeo = new THREE.ExtrudeGeometry(vStabShape, {
+      depth: 0.16,
+      bevelEnabled: true,
+      bevelThickness: 0.03,
+      bevelSize: 0.03,
+      bevelSegments: 2,
+    });
     vStabGeo.rotateY(-Math.PI / 2);
     const vStab = new THREE.Mesh(vStabGeo, tailMat);
-    vStab.position.set(0.08, 1.3, 2.8);
+    vStab.position.set(0.08, 1.42, 3.25);
     vStab.castShadow = true;
     group.add(vStab);
 
-    // 垂直尾翼の両面に航空会社ロゴパネルを貼り付け
-    const logoPlateL = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.9), tailLogoMat);
+    const logoPlateL = new THREE.Mesh(new THREE.PlaneGeometry(1.85, 2.0), tailLogoMat);
     logoPlateL.rotation.y = -Math.PI / 2;
-    logoPlateL.position.set(-0.1, 2.45, 3.85);
+    logoPlateL.position.set(-0.12, 2.85, 4.7);
     const logoPlateR = logoPlateL.clone();
     logoPlateR.rotation.y = Math.PI / 2;
-    logoPlateR.position.x = 0.12;
+    logoPlateR.position.x = 0.14;
     group.add(logoPlateL, logoPlateR);
 
+    // 8. 流線型パイロン懸架のターボファンエンジン / プロペラエンジン
     const makeTurbofan = (px, py, pz, scale = 1.0) => {
       const eng = new THREE.Group();
       eng.position.set(px, py, pz);
       eng.scale.setScalar(scale);
-      const nacelle = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.39, 1.75, 14), bodyMat);
+
+      // パイロン（主翼へ繋ぐ支柱）
+      const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.55, 1.5), wingMat);
+      pylon.position.set(0, 0.42, 0.45);
+      const nacelle = new THREE.Mesh(new THREE.CylinderGeometry(0.47, 0.41, 1.9, 16), bodyMat);
       nacelle.rotation.x = Math.PI / 2;
       const inletRing = new THREE.Mesh(
-        new THREE.TorusGeometry(0.45, 0.06, 8, 16),
-        new THREE.MeshStandardMaterial({ color: 0xdbe4ee, roughness: 0.15, metalness: 0.92 })
+        new THREE.TorusGeometry(0.46, 0.06, 8, 18),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.12, metalness: 0.94 })
       );
-      inletRing.position.z = -0.88;
+      inletRing.position.z = -0.94;
       const fanCore = new THREE.Mesh(
-        new THREE.CircleGeometry(0.4, 12),
-        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.8 })
+        new THREE.CircleGeometry(0.41, 14),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.85 })
       );
       fanCore.rotation.y = Math.PI;
-      fanCore.position.z = -0.86;
-      const exhaust = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.65, 10), engineMat);
+      fanCore.position.z = -0.92;
+      const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.25, 8), bodyMat);
+      spinner.rotation.x = -Math.PI / 2;
+      spinner.position.z = -0.98;
+      const exhaust = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.72, 12), engineMat);
       exhaust.rotation.x = Math.PI / 2;
-      exhaust.position.z = 1.05;
-      eng.add(nacelle, inletRing, fanCore, exhaust);
+      exhaust.position.z = 1.15;
+      eng.add(pylon, nacelle, inletRing, fanCore, spinner, exhaust);
       return eng;
     };
 
     if (isProp) {
-      [-2.1, 2.1].forEach((px) => {
-        const nac = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 2.2, 10), bodyMat);
+      [-2.35, 2.35].forEach((px) => {
+        const nac = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.26, 2.4, 12), bodyMat);
         nac.rotation.x = Math.PI / 2;
-        nac.position.set(px, 1.68, -0.6);
+        nac.position.set(px, 1.72, -0.7);
         const propHub = new THREE.Group();
-        propHub.position.set(px, 1.68, -1.78);
-        const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.55, 8), engineMat);
-        spinner.rotation.x = -Math.PI / 2;
+        propHub.position.set(px, 1.72, -1.96);
+        const sp = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.55, 8), engineMat);
+        sp.rotation.x = -Math.PI / 2;
         const bladeMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
-        const b1 = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.14, 0.05), bladeMat);
-        const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.3, 0.05), bladeMat);
+        const b1 = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.13, 0.05), bladeMat);
+        const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.13, 2.35, 0.05), bladeMat);
         const disc = new THREE.Mesh(
-          new THREE.CircleGeometry(1.15, 16),
-          new THREE.MeshBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+          new THREE.CircleGeometry(1.18, 16),
+          new THREE.MeshBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.2, side: THREE.DoubleSide })
         );
-        propHub.add(spinner, b1, b2, disc);
+        propHub.add(sp, b1, b2, disc);
         group.add(nac, propHub);
         propellers.push(propHub);
       });
     } else if (isQuad) {
       group.add(
-        makeTurbofan(-1.95, 0.72, -0.35, 0.92),
-        makeTurbofan(1.95, 0.72, -0.35, 0.92),
-        makeTurbofan(-3.75, 0.8, 0.45, 0.88),
-        makeTurbofan(3.75, 0.8, 0.45, 0.88)
+        makeTurbofan(-2.25, 0.85, -0.55, 0.94),
+        makeTurbofan(2.25, 0.85, -0.55, 0.94),
+        makeTurbofan(-4.25, 1.02, 0.45, 0.88),
+        makeTurbofan(4.25, 1.02, 0.45, 0.88)
       );
     } else if (isRearJet) {
-      group.add(makeTurbofan(-1.08, 1.48, 2.8, 0.78), makeTurbofan(1.08, 1.48, 2.8, 0.78));
+      group.add(makeTurbofan(-1.05, 1.65, 3.1, 0.78), makeTurbofan(1.05, 1.65, 3.1, 0.78));
     } else {
-      group.add(makeTurbofan(-2.25, 0.72, -0.2, 1.0), makeTurbofan(2.25, 0.72, -0.2, 1.0));
+      group.add(makeTurbofan(-2.45, 0.86, -0.4, 1.02), makeTurbofan(2.45, 0.86, -0.4, 1.02));
     }
 
-    // 主翼下のフラップトラックフェアリング（リアルな旅客機ディテール）
-    const flapGeo = new THREE.ConeGeometry(0.11, 1.2, 6);
-    flapGeo.rotateX(Math.PI / 2);
-    [-3.8, -1.6, 1.6, 3.8].forEach((fx) => {
-      const pod = new THREE.Mesh(flapGeo, bodyMat);
-      pod.position.set(fx, 0.82, 0.95);
-      group.add(pod);
-    });
-
-    const navRed = new THREE.Mesh(new THREE.SphereGeometry(0.2, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff2222 }));
-    navRed.position.set(-5.7, 1.05, 1.2);
-    const navGreen = new THREE.Mesh(new THREE.SphereGeometry(0.2, 6, 6), new THREE.MeshBasicMaterial({ color: 0x22ff44 }));
-    navGreen.position.set(5.7, 1.05, 1.2);
+    // 9. ナビゲーションライト（左赤・右緑）・ストロボ・着陸灯
+    const navRed = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff2222 }));
+    navRed.position.set(-6.75, wingY + 0.65, 1.55);
+    const navGreen = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 6), new THREE.MeshBasicMaterial({ color: 0x22ff44 }));
+    navGreen.position.set(6.75, wingY + 0.65, 1.55);
     group.add(navRed, navGreen);
 
     const strobeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const strobeL = new THREE.Mesh(new THREE.SphereGeometry(0.26, 6, 6), strobeMat);
-    strobeL.position.set(-5.75, 1.15, 1.4);
-    const strobeR = new THREE.Mesh(new THREE.SphereGeometry(0.26, 6, 6), strobeMat);
-    strobeR.position.set(5.75, 1.15, 1.4);
+    const strobeL = new THREE.Mesh(new THREE.SphereGeometry(0.24, 6, 6), strobeMat);
+    strobeL.position.set(-6.8, wingY + 0.72, 1.75);
+    const strobeR = new THREE.Mesh(new THREE.SphereGeometry(0.24, 6, 6), strobeMat);
+    strobeR.position.set(6.8, wingY + 0.72, 1.75);
     group.add(strobeL, strobeR);
 
-    const coneGeo = new THREE.ConeGeometry(1.5, 13, 10, 1, true);
+    const coneGeo = new THREE.ConeGeometry(1.5, 14, 10, 1, true);
     coneGeo.rotateX(Math.PI / 2);
     const landingBeam = new THREE.Mesh(
       coneGeo,
@@ -2125,12 +2268,11 @@ export class AirportScene {
         blending: THREE.AdditiveBlending,
       })
     );
-    landingBeam.position.set(0, 0.9, -10.2);
+    landingBeam.position.set(0, 0.95, -12.2);
     group.add(landingBeam);
 
     group.scale.setScalar(s);
     group.userData = { aircraftId: ac.id, strobeL, strobeR, landingBeam, gearGroup, propellers, strobePhase: Math.random() * Math.PI * 2 };
-    // 子メッシュからもクリック判定で機体IDを辿れるように設定
     group.traverse((child) => {
       if (child.isMesh) child.userData.aircraftId = ac.id;
     });
