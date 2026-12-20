@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { ATCRadio } from './audio.js?v=16';
-import { AirportScene } from './scene.js?v=16';
-import { ATCSimulation } from './simulation.js?v=16';
+import { ATCRadio } from './audio.js?v=17';
+import { AirportScene } from './scene.js?v=17';
+import { ATCSimulation } from './simulation.js?v=17';
 
 // DOM 参照
 const viewport = document.getElementById('viewport');
@@ -519,10 +519,31 @@ function updateHUD() {
             <td><span class="fids-status-pill">${getStateLabel(a)}</span></td>
           </tr>`;
         })
-        .join('') || '<tr><td colspan="7" style="color:#64748b;text-align:center;">NO ACTIVE FLIGHTS</td></tr>';
+        .join('');
 
-    fidsDepBody.innerHTML = renderRows(deps);
-    fidsArrBody.innerHTML = renderRows(arrs);
+    // FIDS ARRIVALS に事前到着予定便（先読みスケジュール）を追加表示
+    const upcomingRows = (sim.upcomingArrivals || [])
+      .map((u) => {
+        const term = u.airline.terminal || 'T1';
+        const rwyName = sim.getRunwayName(u.runwayId);
+        const sec = Math.ceil(u.etaStartSec);
+        return `<tr style="opacity:0.86">
+          <td>${renderAirlineBadge(u.airline.code)} <strong>${u.callsign}</strong></td>
+          <td>${u.iataFlight || u.callsign}</td>
+          <td class="sched">${u.schedTime || '--:--'}</td>
+          <td>${u.dest ? `${u.dest.en} <small style="color:#94a3b8">${u.dest.jp}</small>` : 'Tokyo'}</td>
+          <td class="term-${term}">${term}</td>
+          <td>--</td>
+          <td><span class="fids-status-pill upcoming">予定 ${rwyName} (${sec}s後進入)</span></td>
+        </tr>`;
+      })
+      .join('');
+
+    fidsDepBody.innerHTML =
+      renderRows(deps) || '<tr><td colspan="7" style="color:#64748b;text-align:center;">NO ACTIVE FLIGHTS</td></tr>';
+    fidsArrBody.innerHTML =
+      renderRows(arrs) + upcomingRows ||
+      '<tr><td colspan="7" style="color:#64748b;text-align:center;">NO ACTIVE FLIGHTS</td></tr>';
   }
 }
 
@@ -819,6 +840,16 @@ if (btnRadarToggle) {
   btnRadarToggle.addEventListener('click', () => {
     const collapsed = radarPanel.classList.toggle('collapsed');
     btnRadarToggle.textContent = collapsed ? '+' : '−';
+  });
+}
+
+const btnRadarSize = document.getElementById('btn-radar-size');
+if (btnRadarSize) {
+  btnRadarSize.addEventListener('click', () => {
+    const expanded = radarPanel.classList.toggle('expanded');
+    radarCanvas.width = expanded ? 420 : 300;
+    radarCanvas.height = expanded ? 420 : 300;
+    btnRadarSize.textContent = expanded ? '⤡' : '⤢';
   });
 }
 

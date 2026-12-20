@@ -57,6 +57,10 @@ export const GATES = [
   { id: 'G51', label: 'Gate 51 (T2)', terminal: 'T2', kind: 'PAX',   side: 'C', x: 47,  z: -42,  taxiX: 65,  parkedHeading: Math.PI / 2 },
   { id: 'G52', label: 'Gate 52 (T2)', terminal: 'T2', kind: 'PAX',   side: 'C', x: 47,  z: 0,    taxiX: 65,  parkedHeading: Math.PI / 2 },
   { id: 'G53', label: 'Gate 53 (T2)', terminal: 'T2', kind: 'PAX',   side: 'C', x: 47,  z: 42,   taxiX: 65,  parkedHeading: Math.PI / 2 },
+  // 第3ターミナル (T3: 西側・国際線海外エアライン)
+  { id: 'G105', label: 'Gate 105 (T3 INTL)', terminal: 'T3', kind: 'PAX', side: 'A', x: -138, z: -15, taxiX: -124, parkedHeading: Math.PI / 2 },
+  { id: 'G106', label: 'Gate 106 (T3 INTL)', terminal: 'T3', kind: 'PAX', side: 'A', x: -138, z: 15,  taxiX: -124, parkedHeading: Math.PI / 2 },
+  { id: 'G107', label: 'Gate 107 (T3 INTL)', terminal: 'T3', kind: 'PAX', side: 'A', x: -138, z: 45,  taxiX: -124, parkedHeading: Math.PI / 2 },
   // 北側 整備格納庫前エプロン（JAL MAINT / ANA MAINT）
   { id: 'M1',  label: 'JAL Maint Hangar', terminal: 'T1', kind: 'MAINT', side: 'A', x: -40, z: -145, taxiX: -65, crossZ: -130, parkedHeading: 0 },
   { id: 'M2',  label: 'ANA Maint Hangar', terminal: 'T2', kind: 'MAINT', side: 'C', x: 40,  z: -145, taxiX: 65,  crossZ: -130, parkedHeading: 0 },
@@ -65,12 +69,31 @@ export const GATES = [
 ];
 
 export const AIRLINES = [
-  { code: 'ANA', iata: 'NH', callsign: 'All Nippon', name: 'ANA', terminal: 'T2', primary: 0x0b3d91, accent: 0x1e90ff, tail: 0x0b3d91 },
-  { code: 'JAL', iata: 'JL', callsign: 'Japan Air',  name: 'JAL', terminal: 'T1', primary: 0xd91e2a, accent: 0xffffff, tail: 0xd91e2a },
-  { code: 'SKY', iata: 'BC', callsign: 'Skymark',    name: 'SKY', terminal: 'T1', primary: 0x004ea2, accent: 0xffd700, tail: 0x004ea2 },
-  { code: 'ADO', iata: 'HD', callsign: 'Air Do',     name: 'ADO', terminal: 'T2', primary: 0x00a0e9, accent: 0xffd100, tail: 0x00a0e9 },
-  { code: 'SFJ', iata: '7G', callsign: 'Starflyer',  name: 'SFJ', terminal: 'T1', primary: 0x181a1f, accent: 0xe6e6e6, tail: 0x111318 },
-  { code: 'SNA', iata: '6J', callsign: 'Solaseed',   name: 'SNA', terminal: 'T2', primary: 0x65a30d, accent: 0xd9f99d, tail: 0x65a30d },
+  // 国内線 (T1 / T2)
+  { code: 'ANA', iata: 'NH', callsign: 'All Nippon', name: 'ANA', terminal: 'T2', intl: false, primary: 0x0b3d91, accent: 0x1e90ff, tail: 0x0b3d91 },
+  { code: 'JAL', iata: 'JL', callsign: 'Japan Air',  name: 'JAL', terminal: 'T1', intl: false, primary: 0xd91e2a, accent: 0xffffff, tail: 0xd91e2a },
+  { code: 'SKY', iata: 'BC', callsign: 'Skymark',    name: 'SKY', terminal: 'T1', intl: false, primary: 0x004ea2, accent: 0xffd700, tail: 0x004ea2 },
+  { code: 'ADO', iata: 'HD', callsign: 'Air Do',     name: 'ADO', terminal: 'T2', intl: false, primary: 0x00a0e9, accent: 0xffd100, tail: 0x00a0e9 },
+  { code: 'SFJ', iata: '7G', callsign: 'Starflyer',  name: 'SFJ', terminal: 'T1', intl: false, primary: 0x181a1f, accent: 0xe6e6e6, tail: 0x111318 },
+  { code: 'SNA', iata: '6J', callsign: 'Solaseed',   name: 'SNA', terminal: 'T2', intl: false, primary: 0x65a30d, accent: 0xd9f99d, tail: 0x65a30d },
+  // 国際線海外エアライン (T3)
+  { code: 'UAL', iata: 'UA', callsign: 'United',     name: 'UAL', terminal: 'T3', intl: true,  primary: 0x005daa, accent: 0x60a5fa, tail: 0x003366 },
+  { code: 'DAL', iata: 'DL', callsign: 'Delta',      name: 'DAL', terminal: 'T3', intl: true,  primary: 0x003366, accent: 0xc8102e, tail: 0x002244 },
+  { code: 'SIA', iata: 'SQ', callsign: 'Singapore',  name: 'SIA', terminal: 'T3', intl: true,  primary: 0x1d3557, accent: 0xf59e0b, tail: 0x1d3557 },
+  { code: 'BAW', iata: 'BA', callsign: 'Speedbird',  name: 'BAW', terminal: 'T3', intl: true,  primary: 0x075aaa, accent: 0xef4444, tail: 0x1e3a8a },
+  { code: 'AFR', iata: 'AF', callsign: 'Air France', name: 'AFR', terminal: 'T3', intl: true,  primary: 0x002157, accent: 0xef4444, tail: 0xf8fafc },
+  { code: 'KAL', iata: 'KE', callsign: 'Korean Air', name: 'KAL', terminal: 'T3', intl: true,  primary: 0x009fe3, accent: 0xe11d48, tail: 0x009fe3 },
+];
+
+export const DESTINATIONS_INTL = [
+  { en: 'Los Angeles (LAX)',   jp: 'ロサンゼルス' },
+  { en: 'San Francisco (SFO)', jp: 'サンフランシスコ' },
+  { en: 'London (LHR)',        jp: 'ロンドン' },
+  { en: 'Paris (CDG)',         jp: 'パリ' },
+  { en: 'Singapore (SIN)',     jp: 'シンガポール' },
+  { en: 'Seoul (ICN)',         jp: 'ソウル仁川' },
+  { en: 'Honolulu (HNL)',      jp: 'ホノルル' },
+  { en: 'New York (JFK)',      jp: 'ニューヨーク' },
 ];
 
 export const DESTINATIONS = [

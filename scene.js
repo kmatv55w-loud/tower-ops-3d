@@ -3,7 +3,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=16';
+import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=17';
 
 // 羽田空港島ベース用の高精細地面テクスチャ（落ち着いた空港芝＋舗装ムラ＋排水筋）
 function createHanedaGroundTexture() {
@@ -196,36 +196,92 @@ function createTerminalFacadeTexture(warmTint = true) {
   return tex;
 }
 
-// エプロン用コンクリートパネル目地＆タイヤ汚れテクスチャ
+// リアルな空港エプロン舗装テクスチャ（コンクリート目地・補修パッチ・オイル煤・GSEサービス車線破線）
 function createConcreteApronTexture() {
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
+  c.width = 1024;
+  c.height = 1024;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#484f59';
-  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillStyle = '#474f5b';
+  ctx.fillRect(0, 0, 1024, 1024);
 
-  // パネルごとの微妙な明暗差
+  // 1. コンクリートパネル目地と経年ムラ（濃い/明るい補修スラブをランダム配置）
   const step = 32;
-  for (let y = 0; y < 512; y += step) {
-    for (let x = 0; x < 512; x += step) {
-      const v = 64 + Math.floor(Math.random() * 14);
+  for (let y = 0; y < 1024; y += step) {
+    for (let x = 0; x < 1024; x += step) {
+      const isPatch = Math.random() < 0.09;
+      const v = isPatch ? 84 + Math.floor(Math.random() * 14) : 60 + Math.floor(Math.random() * 14);
       ctx.fillStyle = `rgb(${v},${v + 4},${v + 9})`;
       ctx.fillRect(x + 1, y + 1, step - 2, step - 2);
     }
   }
-  // 細かなノイズ
-  for (let i = 0; i < 4000; i++) {
-    const v = 50 + Math.floor(Math.random() * 35);
+
+  // 2. スポット周辺のタイヤ痕・オイル煤汚れ（放射状グラデーション）
+  for (let i = 0; i < 24; i++) {
+    const ox = Math.random() * 1024;
+    const oy = Math.random() * 1024;
+    const r = 24 + Math.random() * 48;
+    const g = ctx.createRadialGradient(ox, oy, 2, ox, oy, r);
+    g.addColorStop(0, 'rgba(18, 22, 28, 0.38)');
+    g.addColorStop(1, 'rgba(18, 22, 28, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(ox - r, oy - r, r * 2, r * 2);
+  }
+
+  // 3. GSEサービス車両走行帯（白い実線＋破線レーン）
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+  ctx.lineWidth = 3;
+  [128, 896].forEach((lx) => {
+    ctx.beginPath();
+    ctx.moveTo(lx, 0);
+    ctx.lineTo(lx, 1024);
+    ctx.stroke();
+    ctx.save();
+    ctx.setLineDash([14, 14]);
+    ctx.beginPath();
+    ctx.moveTo(lx + 18, 0);
+    ctx.lineTo(lx + 18, 1024);
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  // 4. 細かなアスファルト骨材ノイズ
+  for (let i = 0; i < 9000; i++) {
+    const v = 45 + Math.floor(Math.random() * 40);
     ctx.fillStyle = `rgba(${v},${v},${v},0.22)`;
-    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+    ctx.fillRect(Math.random() * 1024, Math.random() * 1024, 2, 2);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(5, 8);
-  tex.anisotropy = 4;
+  tex.repeat.set(3, 5);
+  tex.anisotropy = 8;
   return tex;
+}
+
+// 視認性抜群の3D滑走路識別ビルボードプレート（RWY 34L / 34R / 05 等）
+function createRunwayMarkerSprite(label, accentColor = '#38bdf8') {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 80;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = 'rgba(7, 15, 29, 0.88)';
+  ctx.fillRect(4, 4, 248, 72);
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 5;
+  ctx.strokeRect(4, 4, 248, 72);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 36px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 128, 42);
+  const tex = new THREE.CanvasTexture(c);
+  const sp = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })
+  );
+  sp.scale.set(28, 8.8, 1);
+  sp.renderOrder = 20;
+  return sp;
 }
 
 // 空港緑地の自然な芝生テクスチャ
@@ -311,6 +367,63 @@ function getAirlineTailTexture(code) {
     ctx.font = 'bold 26px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('SFJ', 64, 102);
+  } else if (code === 'UAL') {
+    ctx.fillStyle = '#003366';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.strokeStyle = '#60a5fa';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(64, 68, 36, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('UA', 64, 76);
+  } else if (code === 'DAL') {
+    ctx.fillStyle = '#002244';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#c8102e';
+    ctx.beginPath();
+    ctx.moveTo(64, 24);
+    ctx.lineTo(106, 100);
+    ctx.lineTo(22, 100);
+    ctx.closePath();
+    ctx.fill();
+  } else if (code === 'SIA') {
+    ctx.fillStyle = '#1d3557';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.moveTo(22, 92);
+    ctx.lineTo(108, 34);
+    ctx.lineTo(94, 92);
+    ctx.closePath();
+    ctx.fill();
+  } else if (code === 'BAW') {
+    ctx.fillStyle = '#1e3a8a';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(0, 50, 128, 22);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 72, 128, 14);
+  } else if (code === 'AFR') {
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#002157';
+    ctx.fillRect(22, 18, 24, 96);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(72, 18, 26, 96);
+  } else if (code === 'KAL') {
+    ctx.fillStyle = '#009fe3';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#e11d48';
+    ctx.beginPath();
+    ctx.arc(64, 66, 30, 0, Math.PI);
+    ctx.fill();
+    ctx.fillStyle = '#1d4ed8';
+    ctx.beginPath();
+    ctx.arc(64, 66, 30, Math.PI, Math.PI * 2);
+    ctx.fill();
   } else {
     ctx.fillStyle = '#65a30d';
     ctx.fillRect(0, 0, 128, 128);
@@ -850,6 +963,19 @@ export class AirportScene {
       });
     });
 
+    // 視認性抜群の3D滑走路識別プレートを各滑走路端の上空へ配置
+    const addRwyMarker = (label, x, y, z, col) => {
+      const sp = createRunwayMarkerSprite(label, col);
+      sp.position.set(x, y, z);
+      this.scene.add(sp);
+    };
+    addRwyMarker('RWY 34L', -95, 13,  160, '#38bdf8');
+    addRwyMarker('RWY 16R', -95, 13, -160, '#38bdf8');
+    addRwyMarker('RWY 34R',  95, 13,  160, '#38bdf8');
+    addRwyMarker('RWY 16L',  95, 13, -160, '#38bdf8');
+    addRwyMarker('RWY 05 (D)', RUNWAYS.D.startX, 13, RUNWAYS.D.startZ + 12, '#facc15');
+    addRwyMarker('RWY 04/22 (B)', -10, 13, -218, '#94a3b8');
+
     // 南北連絡誘導路（A側 X=-65 と C側 X=+65 を結ぶ）
     [-130, 130].forEach((z) => {
       const crossTaxi = new THREE.Mesh(new THREE.PlaneGeometry(130, 9.5), taxiMat);
@@ -1062,7 +1188,7 @@ export class AirportScene {
     const tugBodyMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5 });
     const stairMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
 
-    GATES.filter((g) => g.kind === 'PAX').forEach((g) => {
+    GATES.filter((g) => g.kind === 'PAX' && g.terminal !== 'T3').forEach((g) => {
       const sign = g.terminal === 'T1' ? -1 : 1; // T1は西(-X)へ伸びる、T2は東(+X)へ伸びる
       const termEdgeX = sign * 28;
 
@@ -1173,6 +1299,43 @@ export class AirportScene {
       lampHead.position.set(sign * 31.2, 15.1, g.z + 15);
       this.scene.add(lampHead);
       this.nightLights.push(lampHead);
+    });
+
+    // T3 国際線ゲート (G105〜G107) のリードインライン・スポット番号・牽引車
+    GATES.filter((g) => g.terminal === 'T3').forEach((g) => {
+      const lead = new THREE.Mesh(new THREE.PlaneGeometry(16, 0.45), yellowLineMat);
+      lead.rotation.x = -Math.PI / 2;
+      lead.position.set(-131, 0.06, g.z);
+      this.scene.add(lead);
+
+      const spotSign = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.5, 3.6),
+        new THREE.MeshBasicMaterial({
+          map: createSignTexture(g.id.replace('G', ''), '#0f172a', '#38bdf8', 128, 96, 56),
+        })
+      );
+      spotSign.rotation.x = -Math.PI / 2;
+      spotSign.rotation.z = Math.PI / 2;
+      spotSign.position.set(-146, 0.07, g.z);
+      this.scene.add(spotSign);
+
+      const tug = new THREE.Group();
+      const homePos = new THREE.Vector3(-143, 0, g.z + 5.2);
+      const homeRot = Math.PI / 2;
+      tug.position.copy(homePos);
+      tug.rotation.y = homeRot;
+      const tugBody = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.05, 3.2), tugBodyMat);
+      tugBody.position.y = 0.62;
+      const tugCab = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.72, 1.3), stairMat);
+      tugCab.position.set(0, 1.35, -0.35);
+      const towBar = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.4, 6), metalMat);
+      towBar.rotation.x = Math.PI / 2;
+      towBar.position.set(0, 0.45, 2.5);
+      const tugBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.24, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+      tugBeacon.position.set(0, 1.85, -0.35);
+      tug.add(tugBody, tugCab, towBar, tugBeacon);
+      this.scene.add(tug);
+      this.gateTugs.set(g.id, { group: tug, homePos, homeRot, beacon: tugBeacon, towBar });
     });
 
     // 整備格納庫 (M1/M2) & 貨物エプロン (C1) の専用舗装・リードインライン・貨物コンテナ

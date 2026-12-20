@@ -244,41 +244,63 @@ export class ATCRadio {
     osc.stop(now + 0.025);
   }
 
-  // 交信中の微弱なVHFバックグラウンドキャリアノイズ
+  // 交信中のリアルなVHF無線キャリアノイズ＋静電気クラックル（鮮明すぎるデジタル音声感を消す）
   _startCarrier() {
     if (!this.enabled || !this.ctx) return;
     this._stopCarrier();
 
-    const bufferSize = this.ctx.sampleRate * 2;
+    const bufferSize = this.ctx.sampleRate * 3;
     const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * 0.25;
+      // 通常ホワイトノイズ + ランダムなVHF静電気パチパチ(クラックル)
+      const base = (Math.random() * 2 - 1) * 0.35;
+      const crackle = Math.random() < 0.0025 ? (Math.random() * 2 - 1) * 1.6 : 0;
+      data[i] = Math.max(-1, Math.min(1, base + crackle));
     }
 
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
     src.loop = true;
 
+    // VHF帯域 (500Hz - 2400Hz) の狭帯域フィルタ
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = 1600;
-    bp.Q.value = 1.2;
+    bp.frequency.value = 1380;
+    bp.Q.value = 1.9;
 
     const gain = this.ctx.createGain();
-    gain.gain.value = 0.032;
+    gain.gain.value = 0.085;
+
+    // 微弱なAM無線キャリアビート（コクピット/送信機の微かな唸り）
+    const hum = this.ctx.createOscillator();
+    hum.type = 'sawtooth';
+    hum.frequency.value = 185;
+    const humBp = this.ctx.createBiquadFilter();
+    humBp.type = 'bandpass';
+    humBp.frequency.value = 920;
+    humBp.Q.value = 4.0;
+    const humGain = this.ctx.createGain();
+    humGain.gain.value = 0.012;
 
     src.connect(bp);
     bp.connect(gain);
     gain.connect(this.ctx.destination);
+
+    hum.connect(humBp);
+    humBp.connect(humGain);
+    humGain.connect(this.ctx.destination);
+
     src.start();
-    this.activeCarrier = { src, gain };
+    hum.start();
+    this.activeCarrier = { src, hum, gain };
   }
 
   _stopCarrier() {
     if (this.activeCarrier) {
       try {
         this.activeCarrier.src.stop();
+        if (this.activeCarrier.hum) this.activeCarrier.hum.stop();
       } catch (_) {
         // ignore
       }
@@ -321,98 +343,130 @@ export class ATCRadio {
         osc.stop(now + offset + 0.11);
       });
     } else if (kind === 'touchdown') {
-      // 接地時のタイヤスキール＋逆噴射（リバーススラスト）轟音
-      const dur = 3.2;
-      const buf = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * dur), this.ctx.sampleRate);
+      // 接地衝撃 + 荒々しい逆噴射（リバーススラスト：重低音＋中域ジェット轟音）
+      const dur = 4.0;
+      const len = Math.floor(this.ctx.sampleRate * dur);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = buf.getChannelData(0);
-      let last = 0;
-      for (let i = 0; i < d.length; i++) {
-        const white = Math.random() * 2 - 1;
-        last = (last + 0.08 * white) / 1.08;
-        d[i] = last * 3.2 + white * 0.28;
+      let b0 = 0, b1 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.96 * b0 + 0.04 * w;
+        b1 = 0.85 * b1 + 0.15 * w;
+        d[i] = Math.max(-1, Math.min(1, b0 * 4.5 + b1 * 2.2 + w * 0.22));
       }
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
 
-      const lp = this.ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(950, now);
-      lp.frequency.exponentialRampToValueAtTime(260, now + dur);
+      // 重低音ランブル
+      const subLp = this.ctx.createBiquadFilter();
+      subLp.type = 'lowpass';
+      subLp.frequency.setValueAtTime(190, now);
+      const subG = this.ctx.createGain();
+      subG.gain.setValueAtTime(0.01, now);
+      subG.gain.linearRampToValueAtTime(0.38, now + 0.25);
+      subG.gain.exponentialRampToValueAtTime(0.003, now + dur);
 
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.01, now);
-      g.gain.linearRampToValueAtTime(0.22, now + 0.18);
-      g.gain.exponentialRampToValueAtTime(0.002, now + dur);
+      // 中域リバースブラスト（ゴォォォッ！）
+      const midBp = this.ctx.createBiquadFilter();
+      midBp.type = 'bandpass';
+      midBp.frequency.setValueAtTime(780, now + 0.15);
+      midBp.frequency.exponentialRampToValueAtTime(240, now + dur);
+      midBp.Q.value = 0.85;
+      const midG = this.ctx.createGain();
+      midG.gain.setValueAtTime(0.005, now);
+      midG.gain.linearRampToValueAtTime(0.32, now + 0.35);
+      midG.gain.exponentialRampToValueAtTime(0.002, now + dur);
 
-      src.connect(lp);
-      lp.connect(g);
-      g.connect(this.ctx.destination);
+      src.connect(subLp); subLp.connect(subG); subG.connect(this.ctx.destination);
+      src.connect(midBp); midBp.connect(midG); midG.connect(this.ctx.destination);
       src.start(now);
     } else if (kind === 'jet_takeoff') {
-      // 離陸滑走：タービン・スプールアップ（キーン）＋低域ジェット轟音（ゴォォォ）
-      const dur = 5.4;
-      const buf = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * dur), this.ctx.sampleRate);
+      // リアル多層ジェット離陸音：重低音ランブル + ジェットブラスト + 2重タービンファン・スプールアップ
+      const dur = 6.8;
+      const len = Math.floor(this.ctx.sampleRate * dur);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = buf.getChannelData(0);
-      let last = 0;
-      for (let i = 0; i < d.length; i++) {
+      let b0 = 0, b1 = 0;
+      for (let i = 0; i < len; i++) {
         const w = Math.random() * 2 - 1;
-        last = (last + 0.06 * w) / 1.06;
-        d[i] = last * 3.8 + w * 0.25;
+        b0 = 0.975 * b0 + 0.025 * w; // 重低音ブラウン
+        b1 = 0.88 * b1 + 0.12 * w;   // 中域ピンク
+        d[i] = Math.max(-1, Math.min(1, b0 * 5.2 + b1 * 2.4 + w * 0.22));
       }
       const noiseSrc = this.ctx.createBufferSource();
       noiseSrc.buffer = buf;
 
-      const bp = this.ctx.createBiquadFilter();
-      bp.type = 'lowpass';
-      bp.frequency.setValueAtTime(240, now);
-      bp.frequency.exponentialRampToValueAtTime(1150, now + 2.4);
-      bp.frequency.exponentialRampToValueAtTime(320, now + dur);
+      // レイヤー1: お腹に響くジェット重低音 (60-200Hz)
+      const lowFilter = this.ctx.createBiquadFilter();
+      lowFilter.type = 'lowpass';
+      lowFilter.frequency.setValueAtTime(110, now);
+      lowFilter.frequency.exponentialRampToValueAtTime(260, now + 3.0);
+      lowFilter.frequency.exponentialRampToValueAtTime(120, now + dur);
+      const lowGain = this.ctx.createGain();
+      lowGain.gain.setValueAtTime(0.01, now);
+      lowGain.gain.linearRampToValueAtTime(0.42, now + 2.4);
+      lowGain.gain.exponentialRampToValueAtTime(0.004, now + dur);
 
-      const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(0.005, now);
-      ng.gain.linearRampToValueAtTime(0.24, now + 2.1);
-      ng.gain.exponentialRampToValueAtTime(0.002, now + dur);
+      // レイヤー2: 空気を切り裂くジェットブラスト (300-1800Hz)
+      const blastFilter = this.ctx.createBiquadFilter();
+      blastFilter.type = 'bandpass';
+      blastFilter.frequency.setValueAtTime(260, now);
+      blastFilter.frequency.exponentialRampToValueAtTime(1350, now + 3.2);
+      blastFilter.frequency.exponentialRampToValueAtTime(340, now + dur);
+      blastFilter.Q.value = 0.7;
+      const blastGain = this.ctx.createGain();
+      blastGain.gain.setValueAtTime(0.005, now);
+      blastGain.gain.linearRampToValueAtTime(0.32, now + 2.8);
+      blastGain.gain.exponentialRampToValueAtTime(0.002, now + dur);
 
-      noiseSrc.connect(bp);
-      bp.connect(ng);
-      ng.connect(this.ctx.destination);
+      noiseSrc.connect(lowFilter); lowFilter.connect(lowGain); lowGain.connect(this.ctx.destination);
+      noiseSrc.connect(blastFilter); blastFilter.connect(blastGain); blastGain.connect(this.ctx.destination);
       noiseSrc.start(now);
 
-      // ジェットタービンファンの高周波スプール音
-      const turbine = this.ctx.createOscillator();
-      const tg = this.ctx.createGain();
-      turbine.type = 'sine';
-      turbine.frequency.setValueAtTime(420, now);
-      turbine.frequency.exponentialRampToValueAtTime(1480, now + 2.6);
-      turbine.frequency.exponentialRampToValueAtTime(980, now + dur);
+      // レイヤー3: 2重デチューン・タービンファン・スプールアップ（キィィィン…フォォォン！）
+      [1.0, 1.018].forEach((ratio) => {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(310 * ratio, now);
+        osc.frequency.exponentialRampToValueAtTime(1560 * ratio, now + 3.1);
+        osc.frequency.exponentialRampToValueAtTime(860 * ratio, now + dur);
 
-      tg.gain.setValueAtTime(0.001, now);
-      tg.gain.linearRampToValueAtTime(0.032, now + 1.8);
-      tg.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        const tBp = this.ctx.createBiquadFilter();
+        tBp.type = 'bandpass';
+        tBp.frequency.setValueAtTime(600, now);
+        tBp.frequency.exponentialRampToValueAtTime(1900, now + 3.1);
+        tBp.Q.value = 4.2;
 
-      turbine.connect(tg);
-      tg.connect(this.ctx.destination);
-      turbine.start(now);
-      turbine.stop(now + dur);
+        const tg = this.ctx.createGain();
+        tg.gain.setValueAtTime(0.001, now);
+        tg.gain.linearRampToValueAtTime(0.036, now + 2.3);
+        tg.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+        osc.connect(tBp); tBp.connect(tg); tg.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur);
+      });
     } else if (kind === 'jet_flyby') {
-      // アプローチ進入機の低空通過ジェット音
-      const dur = 2.6;
-      const buf = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * dur), this.ctx.sampleRate);
+      // アプローチ進入機の低空通過ジェット音（ドップラー風の減衰）
+      const dur = 3.2;
+      const len = Math.floor(this.ctx.sampleRate * dur);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = buf.getChannelData(0);
       let last = 0;
-      for (let i = 0; i < d.length; i++) {
-        last = (last + 0.07 * (Math.random() * 2 - 1)) / 1.07;
-        d[i] = last * 3.0;
+      for (let i = 0; i < len; i++) {
+        last = 0.93 * last + 0.07 * (Math.random() * 2 - 1);
+        d[i] = last * 4.2;
       }
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
       const lp = this.ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(550, now);
-      lp.frequency.exponentialRampToValueAtTime(180, now + dur);
+      lp.frequency.setValueAtTime(680, now);
+      lp.frequency.exponentialRampToValueAtTime(170, now + dur);
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.005, now);
-      g.gain.linearRampToValueAtTime(0.11, now + 0.9);
+      g.gain.linearRampToValueAtTime(0.2, now + 1.1);
       g.gain.exponentialRampToValueAtTime(0.002, now + dur);
       src.connect(lp);
       lp.connect(g);
@@ -482,19 +536,19 @@ export class ATCRadio {
     if (this.voices.length > 0) {
       if (msg.role === 'TOWER') {
         utter.voice = this.voices[0];
-        utter.pitch = 0.96;
-        utter.rate = 1.16;
+        utter.pitch = 0.88;
+        utter.rate = 1.28; // 本物の管制官らしい引き締まった早口テンポ
       } else {
         const idx = Math.abs(msg.voiceSeed || 1) % this.voices.length;
         utter.voice = this.voices[idx];
-        utter.pitch = 0.85 + ((Math.abs(msg.voiceSeed || 3) % 5) * 0.08);
-        utter.rate = msg.role === 'EMERGENCY' ? 1.24 : 1.12;
+        utter.pitch = 0.78 + ((Math.abs(msg.voiceSeed || 3) % 6) * 0.09);
+        utter.rate = msg.role === 'EMERGENCY' ? 1.34 : 1.24;
       }
     } else {
-      utter.rate = 1.15;
+      utter.rate = 1.25;
     }
 
-    utter.volume = msg.role === 'AMBIENT' ? 0.58 : 0.92;
+    utter.volume = msg.role === 'AMBIENT' ? 0.52 : 0.82;
 
     const finish = () => {
       this._stopCarrier();
