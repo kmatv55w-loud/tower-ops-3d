@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TOWER OPS 3D — リアル航空管制・滑走路運用ゲーム</title>
-  <link rel="stylesheet" href="style.css?v=19" />
+  <link rel="stylesheet" href="style.css?v=20" />
   <script type="importmap">
     {
       "imports": {
@@ -103,6 +103,7 @@
       </div>
       <button id="btn-auto" class="btn-sm" title="AIによる自動管制モードON/OFF">🤖 AUTO: OFF</button>
       <button id="btn-stats" class="btn-sm" title="エアライン別離発着統計＆交通量調整">📊 STATS</button>
+      <button id="btn-model" class="btn-sm" title="無料 .glb (glTF) 3D旅客機モデルを読み込む">🧩 3Dモデル</button>
       <button id="btn-fids" class="btn-sm" title="羽田FIDS発着案内板を表示/非表示">📋 FIDS</button>
       <button id="btn-mute" class="btn-sm" title="無線音声ON/OFF">🔊 無線ON</button>
       <button id="btn-pause" class="btn-sm">⏸</button>
@@ -225,6 +226,45 @@
     </div>
   </div>
 
+  <!-- 無料 GLTFLoader (.glb) 3Dモデル読み込みモーダル -->
+  <div id="model-overlay" class="overlay hidden">
+    <div class="modal stats-modal" style="max-width:560px;">
+      <div class="stats-head">
+        <div>
+          <div class="modal-badge">FREE GLTFLOADER SUPPORT</div>
+          <h2 style="font-family:var(--mono);font-size:19px;">3D AIRCRAFT MODEL (.glb / .gltf)</h2>
+        </div>
+        <button id="btn-model-close" class="btn-sm">✕ 閉じる</button>
+      </div>
+      <p class="modal-lead" style="text-align:left;font-size:13px;margin-bottom:14px;">
+        <strong>Sketchfab</strong> や <strong>Poly Pizza</strong> などからダウンロードした無料の旅客機 <code>.glb</code> ファイルをここで選ぶと、全機体が即座に本物の3Dモデルへ切り替わります。<br />
+        また、<code>tower-ops-3d</code> フォルダに <code>aircraft.glb</code> という名前で置いて GitHub に上げると、起動時に自動で読み込まれます。
+      </p>
+      <div style="display:flex;flex-direction:column;gap:12px;margin-bottom:16px;">
+        <label class="btn-primary" style="display:inline-block;text-align:center;cursor:pointer;">
+          📂 .glb / .gltf ファイルを選択して適用
+          <input type="file" id="inp-glb-file" accept=".glb,.gltf" style="display:none;" />
+        </label>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(15,23,42,0.75);padding:9px 12px;border-radius:6px;">
+          <span style="font-size:12px;color:#cbd5e1;">機首の向き補正（モデルが横・逆向きの場合）</span>
+          <div class="seg-control" id="glb-yaw-switcher">
+            <button data-yaw="0" class="active">0°</button>
+            <button data-yaw="90">90°</button>
+            <button data-yaw="180">180°</button>
+            <button data-yaw="270">270°</button>
+          </div>
+        </div>
+        <div id="glb-status" style="font-family:var(--mono);font-size:11.5px;color:#94a3b8;">
+          現在：内蔵の流線型プロシージャルモデルを使用中
+        </div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <a href="https://sketchfab.com/search?features=downloadable&licenses=322a749bcfa841b29dff1e8a1bb74b0b&q=boeing+787+airliner&type=models" target="_blank" rel="noopener" class="btn-sm" style="text-decoration:none;">🔗 無料 .glb 旅客機を探す (Sketchfab)</a>
+        <button id="btn-model-reset" class="btn-sm btn-warn">内蔵モデルへ戻す</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 開始モーダル -->
   <div id="start-overlay" class="overlay">
     <div class="modal">
@@ -283,6 +323,6 @@
     </div>
   </div>
 
-  <script type="module" src="main.js?v=19"></script>
+  <script type="module" src="main.js?v=20"></script>
 </body>
 </html>

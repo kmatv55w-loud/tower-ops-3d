@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { AIRLINES } from './config.js?v=19';
-import { ATCRadio } from './audio.js?v=19';
-import { AirportScene } from './scene.js?v=19';
-import { ATCSimulation } from './simulation.js?v=19';
+import { AIRLINES } from './config.js?v=20';
+import { ATCRadio } from './audio.js?v=20';
+import { AirportScene } from './scene.js?v=20';
+import { ATCSimulation } from './simulation.js?v=20';
 
 // DOM 参照
 const viewport = document.getElementById('viewport');
@@ -666,6 +666,52 @@ document.querySelectorAll('#traffic-switcher button').forEach((btn) => {
     btn.classList.add('active');
     sim.trafficLevel = btn.dataset.traffic || 'NORMAL';
     showToast(`交通量を「${btn.textContent}」に変更しました`, 'info');
+  });
+});
+
+// 無料 GLTFLoader (.glb) 3Dモデル読み込みモーダル制御
+const modelOverlay = document.getElementById('model-overlay');
+const glbStatus = document.getElementById('glb-status');
+const inpGlbFile = document.getElementById('inp-glb-file');
+let lastGlbObjectUrl = null;
+let currentGlbYaw = 0;
+
+document.getElementById('btn-model').addEventListener('click', () => {
+  modelOverlay.classList.toggle('hidden');
+});
+document.getElementById('btn-model-close').addEventListener('click', () => {
+  modelOverlay.classList.add('hidden');
+});
+document.getElementById('btn-model-reset').addEventListener('click', () => {
+  scene.clearCustomAircraftGLB();
+  lastGlbObjectUrl = null;
+  glbStatus.textContent = '現在：内蔵の流線型プロシージャルモデルを使用中';
+  showToast('内蔵の旅客機モデルへ戻しました', 'info');
+});
+inpGlbFile.addEventListener('change', async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  if (lastGlbObjectUrl) URL.revokeObjectURL(lastGlbObjectUrl);
+  lastGlbObjectUrl = URL.createObjectURL(file);
+  glbStatus.textContent = `読み込み中: ${file.name} ...`;
+  try {
+    await scene.loadCustomAircraftGLB(lastGlbObjectUrl, currentGlbYaw);
+    glbStatus.textContent = `適用中: ${file.name}（向き補正 ${currentGlbYaw}°）`;
+    showToast(`3Dモデル「${file.name}」を全機体へ適用しました！`, 'success');
+  } catch (err) {
+    glbStatus.textContent = `読み込みエラー: ${err.message || err}`;
+    showToast('3Dモデルの読み込みに失敗しました（.glb形式を推奨）', 'danger');
+  }
+});
+document.querySelectorAll('#glb-yaw-switcher button').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    document.querySelectorAll('#glb-yaw-switcher button').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentGlbYaw = Number(btn.dataset.yaw) || 0;
+    if (lastGlbObjectUrl) {
+      await scene.loadCustomAircraftGLB(lastGlbObjectUrl, currentGlbYaw);
+      glbStatus.textContent = `適用中（向き補正 ${currentGlbYaw}°）`;
+    }
   });
 });
 

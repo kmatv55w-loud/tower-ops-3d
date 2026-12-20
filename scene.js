@@ -3,7 +3,8 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=19';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=20';
 
 // 羽田空港島ベース用の高精細地面テクスチャ（落ち着いた空港芝＋舗装ムラ＋排水筋）
 function createHanedaGroundTexture() {
@@ -581,6 +582,8 @@ export class AirportScene {
     this.rabbitLightsSouth = [];
     this.nightLights = [];
     this.aircraftMeshes = new Map();
+    this.gltfLoader = new GLTFLoader();
+    this.customAircraftTemplate = null; // 外部 .glb モデルが読み込まれた場合のテンプレート
     this.smokeParticles = [];
     this.wakeVisuals = { A: [], C: [] };
     this.gateTugs = new Map();
@@ -616,8 +619,76 @@ export class AirportScene {
     this._buildWakeVisualizers();
     this._bindCameraInput();
     this.setTimeMode('DUSK');
+    // 同フォルダに aircraft.glb が置かれていれば起動時に自動読み込み（無ければ内蔵モデルを使用）
+    this._tryAutoLoadLocalGLB();
 
     window.addEventListener('resize', () => this.resize());
+  }
+
+  _tryAutoLoadLocalGLB() {
+    fetch('./aircraft.glb', { method: 'HEAD' })
+      .then((res) => {
+        if (res.ok) this.loadCustomAircraftGLB('./aircraft.glb');
+      })
+      .catch(() => {
+        // ローカル .glb 未配置時は静かにフォールバック
+      });
+  }
+
+  /**
+   * 外部 .glb (glTF) 旅客機モデルを読み込み、全機体を自動スケーリング＆差し替え
+   * @param {string} url - ObjectURL または相対パス
+   * @param {number} [yawOffsetDeg=0] - モデルの機首向き補正（度）
+   * @returns {Promise<void>}
+   */
+  loadCustomAircraftGLB(url, yawOffsetDeg = 0) {
+    return new Promise((resolve, reject) => {
+      this.gltfLoader.load(
+        url,
+        (gltf) => {
+          const root = gltf.scene;
+          // バウンディングボックスから自動で全長 11.4 units に正規化＆接地(Y=0)
+          const box = new THREE.Box3().setFromObject(root);
+          const size = new THREE.Vector3();
+          const center = new THREE.Vector3();
+          box.getSize(size);
+          box.getCenter(center);
+
+          const maxHoriz = Math.max(size.x, size.z, 0.001);
+          const normScale = 11.4 / maxHoriz;
+
+          const wrapper = new THREE.Group();
+          root.scale.setScalar(normScale);
+          root.position.set(-center.x * normScale, -box.min.y * normScale, -center.z * normScale);
+          root.rotation.y = (yawOffsetDeg * Math.PI) / 180;
+          root.traverse((obj) => {
+            if (obj.isMesh) {
+              obj.castShadow = true;
+              obj.receiveShadow = true;
+            }
+          });
+          wrapper.add(root);
+          this.customAircraftTemplate = wrapper;
+
+          // 現在表示中の機体メッシュを一度クリアして次フレームで .glb 版へ差し替え
+          for (const [id, mesh] of this.aircraftMeshes.entries()) {
+            this.scene.remove(mesh);
+            this.aircraftMeshes.delete(id);
+          }
+          resolve();
+        },
+        undefined,
+        (err) => reject(err)
+      );
+    });
+  }
+
+  clearCustomAircraftGLB() {
+    this.customAircraftTemplate = null;
+    for (const [id, mesh] of this.aircraftMeshes.entries()) {
+      this.scene.remove(mesh);
+      this.aircraftMeshes.delete(id);
+    }
   }
 
   _setupLightsAndSky() {
@@ -890,15 +961,74 @@ export class AirportScene {
       this.scene.add(pbb);
     }
 
-    // --- 南端の白い航空燃料タンク群（羽田名物タンクファーム：8基）---
+    // --- 南端の白い航空燃料タンクファーム（コンクリート防油堤＋ドーム屋根＋外周階段＋銀色送油配管網＋ポンプ建屋）---
+    const pipeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.78 });
+    const bundWallMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88 });
+    const hazardYellow = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+
+    // 周囲を囲むコンクリート防油堤（ダイク）
+    const bundBaseX = -38;
+    const bundBaseZ = 186;
+    const bundW = 54;
+    const bundD = 30;
+    const bundFloor = new THREE.Mesh(new THREE.PlaneGeometry(bundW, bundD), new THREE.MeshStandardMaterial({ color: 0x3b424d, roughness: 0.9 }));
+    bundFloor.rotation.x = -Math.PI / 2;
+    bundFloor.position.set(bundBaseX, 0.04, bundBaseZ);
+    this.scene.add(bundFloor);
+    [
+      [bundW, 1.4, 0.7, bundBaseX, 0.7, bundBaseZ - bundD / 2],
+      [bundW, 1.4, 0.7, bundBaseX, 0.7, bundBaseZ + bundD / 2],
+      [0.7, 1.4, bundD, bundBaseX - bundW / 2, 0.7, bundBaseZ],
+      [0.7, 1.4, bundD, bundBaseX + bundW / 2, 0.7, bundBaseZ],
+    ].forEach(([w, h, d, x, y, z]) => {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bundWallMat);
+      wall.position.set(x, y, z);
+      this.scene.add(wall);
+    });
+
+    // ドーム屋根＆屋上手すり＆階段付き燃料タンク8基
     for (let row = 0; row < 2; row++) {
       for (let col = 0; col < 4; col++) {
-        const tank = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 5.6, 16), whiteTankMat);
-        tank.position.set(-55 + col * 11.5, 2.8, 180 + row * 11.5);
-        tank.castShadow = true;
-        this.scene.add(tank);
+        const tx = -55 + col * 11.5;
+        const tz = 180 + row * 12;
+        const tGrp = new THREE.Group();
+        tGrp.position.set(tx, 0, tz);
+
+        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(4.1, 4.1, 5.2, 20), whiteTankMat);
+        cyl.position.y = 2.6;
+        cyl.castShadow = true;
+        // 緩やかなドーム屋根
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(4.1, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.32), whiteTankMat);
+        dome.scale.set(1, 0.45, 1);
+        dome.position.y = 3.55;
+        // 屋上リング手すり
+        const rail = new THREE.Mesh(new THREE.TorusGeometry(3.85, 0.08, 6, 20), pipeMat);
+        rail.rotation.x = Math.PI / 2;
+        rail.position.y = 5.55;
+        // 側面外周階段（斜めステップ）
+        const stair = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.8, 0.6), pipeMat);
+        stair.position.set(4.15, 2.7, 0);
+        stair.rotation.x = 0.42;
+        // 安全警戒バンド
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(4.14, 4.14, 0.25, 20), hazardYellow);
+        band.position.y = 4.5;
+
+        tGrp.add(cyl, dome, rail, stair, band);
+        this.scene.add(tGrp);
       }
+      // 各列を貫く銀色の送油パイプライン
+      const mainPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 44, 8), pipeMat);
+      mainPipe.rotation.z = Math.PI / 2;
+      mainPipe.position.set(-38, 1.2, 180 + row * 12 + 4.8);
+      this.scene.add(mainPipe);
     }
+    // 縦の連絡パイプ＆ポンプ建屋
+    const crossPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 24, 8), pipeMat);
+    crossPipe.rotation.x = Math.PI / 2;
+    crossPipe.position.set(-14, 1.2, 186);
+    const pumpHouse = new THREE.Mesh(new THREE.BoxGeometry(6.5, 3.2, 8.5), concreteMat);
+    pumpHouse.position.set(-12, 1.6, 186);
+    this.scene.add(crossPipe, pumpHouse);
   }
 
   _buildRunwaysAndTaxiways() {
@@ -1196,7 +1326,7 @@ export class AirportScene {
     catwalk.position.y = 21.5;
     towerGroup.add(flare, catwalk);
 
-    // 逆テーパー（上側が広い）全面傾斜ガラスの12角形展望室キャブ
+    // 逆テーパー（上側が広い）全面傾斜ガラスの12角形展望室キャブ ＋ 12本の窓サッシ柱（マリオン）＆外周手すり
     const cabGlass = new THREE.Mesh(
       new THREE.CylinderGeometry(6.1, 5.1, 3.1, 12),
       new THREE.MeshStandardMaterial({
@@ -1209,6 +1339,19 @@ export class AirportScene {
     );
     cabGlass.position.y = 23.1;
     towerGroup.add(cabGlass);
+
+    for (let i = 0; i < 12; i++) {
+      const ang = (i * Math.PI * 2) / 12;
+      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.3, 0.22), darkRoofMat);
+      mullion.position.set(Math.cos(ang) * 5.65, 23.1, Math.sin(ang) * 5.65);
+      mullion.rotation.y = -ang;
+      mullion.rotation.z = -0.28;
+      towerGroup.add(mullion);
+    }
+    const guardRail = new THREE.Mesh(new THREE.TorusGeometry(6.2, 0.09, 6, 24), towerWhite);
+    guardRail.rotation.x = Math.PI / 2;
+    guardRail.position.y = 22.15;
+    towerGroup.add(guardRail);
 
     // 大きく張り出した薄型フラット大庇ルーフ
     const cabRoof = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 6.8, 0.85, 12), towerWhite);
@@ -1450,43 +1593,74 @@ export class AirportScene {
     const isRightFacing = g.parkedHeading < 0;
     const dirSign = isRightFacing ? 1 : -1;
 
-    // 1. ハイリフト・ケータリングトラック（機体後方ドア側に横付け・シザーリフト上昇状態）
+    // 1. ハイリフト・ケータリングトラック（バンパー・ライト・油圧シザーアーム・アコーディオン搭乗フード付き）
     const cat = new THREE.Group();
     cat.position.set(g.x - dirSign * 1.5, 0, g.z + 4.8);
     cat.rotation.y = isRightFacing ? 0 : Math.PI;
-    const cChassis = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.55, 4.4), metalMat);
-    cChassis.position.y = 0.5;
-    const cCab = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.25, 1.35), whiteBoxMat);
-    cCab.position.set(0, 1.2, -1.5);
-    const cWin = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.5, 0.1), glassMat);
-    cWin.position.set(0, 1.4, -2.18);
-    const scissor1 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.7, 0.16), metalMat);
-    scissor1.position.set(-0.55, 1.35, 0.5);
-    scissor1.rotation.x = 0.45;
-    const scissor2 = scissor1.clone();
-    scissor2.position.x = 0.55;
-    scissor2.rotation.x = -0.45;
-    const cBox = new THREE.Mesh(new THREE.BoxGeometry(1.85, 1.6, 3.6), whiteBoxMat);
-    cBox.position.set(0, 2.55, 0.2);
-    const cStripe = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 3.62), new THREE.MeshBasicMaterial({ color: 0x0284c7 }));
-    cStripe.position.set(0, 2.55, 0.2);
-    cat.add(cChassis, cCab, cWin, scissor1, scissor2, cBox, cStripe);
+    const cChassis = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.36, 4.7), metalMat);
+    cChassis.position.y = 0.48;
+    const cBumper = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.28, 0.25), tireMat);
+    cBumper.position.set(0, 0.44, -2.38);
+    const cCab = new THREE.Mesh(new THREE.BoxGeometry(1.68, 1.32, 1.35), whiteBoxMat);
+    cCab.position.set(0, 1.24, -1.62);
+    const cWin = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.56, 0.08), glassMat);
+    cWin.position.set(0, 1.44, -2.3);
+    const cLightL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.08), new THREE.MeshBasicMaterial({ color: 0xfff8dc }));
+    cLightL.position.set(-0.56, 0.72, -2.32);
+    const cLightR = cLightL.clone();
+    cLightR.position.x = 0.56;
+    // 油圧シザーリフト（両側2組のクロスアーム＋中央油圧シリンダー）
+    [-0.62, 0.62].forEach((sx) => {
+      const armA = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.0, 0.14), metalMat);
+      armA.position.set(sx, 1.35, 0.55);
+      armA.rotation.x = 0.52;
+      const armB = armA.clone();
+      armB.rotation.x = -0.52;
+      cat.add(armA, armB);
+    });
+    const hydroCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 1.9, 8), tankSilverMat);
+    hydroCyl.position.set(0, 1.35, 0.55);
+    // リフトアップした冷凍コンテナ荷台＋前部アコーディオン搭乗フード
+    const cBox = new THREE.Mesh(new THREE.BoxGeometry(1.88, 1.65, 3.65), whiteBoxMat);
+    cBox.position.set(0, 2.72, 0.3);
+    const cHood = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.45, 0.95), tireMat);
+    cHood.position.set(0, 2.72, -1.95);
+    const cStripe = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.2, 3.67), new THREE.MeshBasicMaterial({ color: 0x0284c7 }));
+    cStripe.position.set(0, 2.72, 0.3);
+    cat.add(cChassis, cBumper, cCab, cWin, cLightL, cLightR, hydroCyl, cBox, cHood, cStripe);
 
-    // 2. 燃料給油車（フューエルタンカー：主翼下に横付け・金属円筒タンク＋赤警戒線＋黄色回転灯）
+    // 2. 燃料給油車（楕円メタリックタンク＋上部マンホール蓋＋給油ホース＋バンパー＆回転灯）
     const fuel = new THREE.Group();
     fuel.position.set(g.x + dirSign * 0.8, 0, g.z - 5.2);
     fuel.rotation.y = isRightFacing ? Math.PI / 2 : -Math.PI / 2;
-    const fCab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.3, 1.5), whiteBoxMat);
-    fCab.position.set(0, 0.95, -1.9);
-    const fTank = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 3.8, 14), tankSilverMat);
+    const fChassis = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.35, 5.2), metalMat);
+    fChassis.position.y = 0.48;
+    const fCab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.32, 1.45), whiteBoxMat);
+    fCab.position.set(0, 1.24, -1.95);
+    const fWin = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.52, 0.08), glassMat);
+    fWin.position.set(0, 1.44, -2.68);
+    // 楕円断面メタリック燃料タンク＋前後ドームキャップ
+    const fTank = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.88, 3.7, 16), tankSilverMat);
     fTank.rotation.x = Math.PI / 2;
-    fTank.position.set(0, 1.25, 0.8);
-    const fBand = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.88, 0.4, 14), redHazardMat);
+    fTank.scale.set(1.08, 1.0, 0.82);
+    fTank.position.set(0, 1.35, 0.8);
+    const fBand = new THREE.Mesh(new THREE.CylinderGeometry(0.91, 0.91, 0.42, 16), redHazardMat);
     fBand.rotation.x = Math.PI / 2;
-    fBand.position.set(0, 1.25, 0.8);
+    fBand.scale.set(1.08, 1.0, 0.82);
+    fBand.position.set(0, 1.35, 0.8);
+    // タンク上部のマンホール蓋2基
+    [-0.1, 1.6].forEach((mz) => {
+      const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.16, 10), metalMat);
+      hatch.position.set(0, 2.12, mz);
+      fuel.add(hatch);
+    });
+    // 主翼下へ伸びる給油ホース
+    const hose = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 6), tireMat);
+    hose.rotation.z = 0.65;
+    hose.position.set(dirSign * 1.1, 1.1, 0.4);
     const fBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.22, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
-    fBeacon.position.set(0, 1.78, -1.9);
-    fuel.add(fCab, fTank, fBand, fBeacon);
+    fBeacon.position.set(0, 2.02, -1.95);
+    fuel.add(fChassis, fCab, fWin, fTank, fBand, hose, fBeacon);
 
     const whGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.18, 8);
     whGeo.rotateZ(Math.PI / 2);
@@ -1511,31 +1685,81 @@ export class AirportScene {
     const hangarWall = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.75, metalness: 0.25 });
     const hangarDoor = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.4 });
 
-    // 北側エリアに大型整備格納庫（JAL / ANA メンテナンスセンター風）
+    // リアルな大型整備格納庫（波形アーチ屋根＋半開き多段スライド扉＋内部整備照明＋鉄骨柱＋屋上換気塔）
     const addHangar = (x, z, w, h, d, signText, accentHex) => {
       const grp = new THREE.Group();
       grp.position.set(x, 0, z);
-      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), hangarWall);
-      body.position.y = h / 2;
-      body.castShadow = true;
-      body.receiveShadow = true;
-      const door = new THREE.Mesh(new THREE.BoxGeometry(w - 4, h * 0.72, 0.6), hangarDoor);
-      door.position.set(0, h * 0.36, d / 2 + 0.2);
-      const stripe = new THREE.Mesh(
-        new THREE.BoxGeometry(w + 0.4, 1.2, d + 0.4),
-        new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.5 })
+
+      // 側面・背面外壁（暗い内部が見えるように前面は半開き構造）
+      const sideW = 1.2;
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(w, h, sideW), hangarWall);
+      backWall.position.set(0, h / 2, -d / 2);
+      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(sideW, h, d), hangarWall);
+      leftWall.position.set(-w / 2, h / 2, 0);
+      const rightWall = leftWall.clone();
+      rightWall.position.x = w / 2;
+
+      // 格納庫内部の暗い床＆天井の整備照明パネル（扉の隙間から中が見える！）
+      const innerFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(w - 2, d - 2),
+        new THREE.MeshStandardMaterial({ color: 0x252c36, roughness: 0.85 })
       );
-      stripe.position.y = h - 1.2;
+      innerFloor.rotation.x = -Math.PI / 2;
+      innerFloor.position.y = 0.08;
+      const innerGlow = new THREE.Mesh(
+        new THREE.PlaneGeometry(w * 0.65, d * 0.5),
+        new THREE.MeshBasicMaterial({ color: 0xfff3c4, side: THREE.DoubleSide })
+      );
+      innerGlow.rotation.x = Math.PI / 2;
+      innerGlow.position.set(0, h - 1.2, 0);
+
+      // 半開きの多段スライド式ハンガードア（左右に開いて中央に整備開口部）
+      [-1, 1].forEach((side) => {
+        for (let p = 0; p < 2; p++) {
+          const panel = new THREE.Mesh(new THREE.BoxGeometry(w * 0.19, h * 0.78, 0.45), hangarDoor);
+          panel.position.set(side * (w * 0.39 - p * w * 0.16), h * 0.39, d / 2 - p * 0.35);
+          grp.add(panel);
+        }
+      });
+      // 上部ファシア梁（格納庫の巨大な桁＋航空会社カラー帯）
+      const headerBeam = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, h * 0.24, 1.4), hangarWall);
+      headerBeam.position.set(0, h * 0.88, d / 2);
+      const stripe = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.8, 1.0, d + 0.8),
+        new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.45 })
+      );
+      stripe.position.y = h - 0.8;
+
+      // 緩やかなアーチ屋根＋屋上換気ベンチレーター
+      const roofArch = new THREE.Mesh(
+        new THREE.CylinderGeometry(w * 0.56, w * 0.56, d + 1.2, 16, 1, false, -Math.PI * 0.28, Math.PI * 0.56),
+        new THREE.MeshStandardMaterial({ color: 0x7c8a9e, roughness: 0.55, metalness: 0.35 })
+      );
+      roofArch.rotation.x = Math.PI / 2;
+      roofArch.scale.set(1, 1, 0.35);
+      roofArch.position.set(0, h - w * 0.13, 0);
+      roofArch.castShadow = true;
+
       const roofSign = new THREE.Mesh(
-        new THREE.PlaneGeometry(w * 0.7, 5.5),
+        new THREE.PlaneGeometry(w * 0.62, 4.8),
         new THREE.MeshBasicMaterial({
           map: createSignTexture(signText, '#1e293b', '#e2e8f0', 256, 64, 30),
           side: THREE.DoubleSide,
         })
       );
       roofSign.rotation.x = -Math.PI / 2;
-      roofSign.position.y = h + 0.12;
-      grp.add(body, door, stripe, roofSign);
+      roofSign.position.set(0, h + 2.35, 0);
+
+      // 外壁の垂直鉄骨柱リブ
+      for (let rz = -d / 2 + 4; rz <= d / 2 - 4; rz += 6) {
+        const ribL = new THREE.Mesh(new THREE.BoxGeometry(0.45, h, 0.45), hangarDoor);
+        ribL.position.set(-w / 2 - 0.6, h / 2, rz);
+        const ribR = ribL.clone();
+        ribR.position.x = w / 2 + 0.6;
+        grp.add(ribL, ribR);
+      }
+
+      grp.add(backWall, leftWall, rightWall, innerFloor, innerGlow, headerBeam, stripe, roofArch, roofSign);
       this.scene.add(grp);
     };
 
@@ -1947,10 +2171,45 @@ export class AirportScene {
     });
   }
 
-  // 精密3D旅客機メッシュ生成（Lathe流線型胴体・上反角テーパー主翼・パイロン懸架エンジン・レドーム＆アンテナ）
+  // 精密3D旅客機メッシュ生成（外部 .glb 読み込み時はそれをクローン使用、未配置時は内蔵流線型モデル）
   createAircraftMesh(ac) {
     const group = new THREE.Group();
     const s = ac.classSpec.scale;
+
+    if (this.customAircraftTemplate) {
+      const modelClone = this.customAircraftTemplate.clone(true);
+      group.add(modelClone);
+
+      const strobeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const strobeL = new THREE.Mesh(new THREE.SphereGeometry(0.24, 6, 6), strobeMat);
+      strobeL.position.set(-6.0, 1.5, 0.8);
+      const strobeR = new THREE.Mesh(new THREE.SphereGeometry(0.24, 6, 6), strobeMat);
+      strobeR.position.set(6.0, 1.5, 0.8);
+      const coneGeo = new THREE.ConeGeometry(1.5, 14, 10, 1, true);
+      coneGeo.rotateX(Math.PI / 2);
+      const landingBeam = new THREE.Mesh(
+        coneGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfff8dc,
+          transparent: true,
+          opacity: 0.22,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      landingBeam.position.set(0, 0.95, -12.0);
+      group.add(strobeL, strobeR, landingBeam);
+
+      group.scale.setScalar(s);
+      group.userData = { aircraftId: ac.id, strobeL, strobeR, landingBeam, gearGroup: null, propellers: [], strobePhase: Math.random() * Math.PI * 2 };
+      group.traverse((child) => {
+        if (child.isMesh) child.userData.aircraftId = ac.id;
+      });
+      this.scene.add(group);
+      this.aircraftMeshes.set(ac.id, group);
+      return group;
+    }
 
     const isBlackBody = ac.airline.code === 'SFJ';
     const isProp = ac.model === 'DH8D' || ac.model === 'ATR72';
