@@ -1,0 +1,164 @@
+// 羽田空港 (RJTT) モチーフ：A滑走路 (34L/16R) + 中央T1/T2ターミナル + C滑走路 (34R/16L)
+
+export const RUNWAYS = {
+  A: {
+    id: 'A',
+    x: -95,
+    northName: '34L', // -Z方向へ離着陸
+    southName: '16R', // +Z方向へ離着陸
+    taxiX: -65,       // 隣接平行誘導路のX座標
+    holdX: -79,       // 滑走路手前待機位置X
+    length: 300,
+    width: 14,
+    halfLength: 150,
+    exitsNorth: [-42, -102], // 34L進入時の離脱Z
+    exitsSouth: [42, 102],   // 16R進入時の離脱Z
+  },
+  C: {
+    id: 'C',
+    x: 95,
+    northName: '34R',
+    southName: '16L',
+    taxiX: 65,
+    holdX: 79,
+    length: 300,
+    width: 14,
+    halfLength: 150,
+    exitsNorth: [-42, -102],
+    exitsSouth: [42, 102],
+  },
+};
+
+// 第1ターミナル (T1: 西側・JAL系) / 第2ターミナル (T2: 東側・ANA系) + 整備格納庫 (MAINT) + 貨物 (CARGO)
+export const GATES = [
+  { id: 'G11', label: 'Gate 11 (T1)', terminal: 'T1', kind: 'PAX',   side: 'A', x: -47, z: -42,  taxiX: -65, parkedHeading: -Math.PI / 2 },
+  { id: 'G12', label: 'Gate 12 (T1)', terminal: 'T1', kind: 'PAX',   side: 'A', x: -47, z: 0,    taxiX: -65, parkedHeading: -Math.PI / 2 },
+  { id: 'G13', label: 'Gate 13 (T1)', terminal: 'T1', kind: 'PAX',   side: 'A', x: -47, z: 42,   taxiX: -65, parkedHeading: -Math.PI / 2 },
+  { id: 'G51', label: 'Gate 51 (T2)', terminal: 'T2', kind: 'PAX',   side: 'C', x: 47,  z: -42,  taxiX: 65,  parkedHeading: Math.PI / 2 },
+  { id: 'G52', label: 'Gate 52 (T2)', terminal: 'T2', kind: 'PAX',   side: 'C', x: 47,  z: 0,    taxiX: 65,  parkedHeading: Math.PI / 2 },
+  { id: 'G53', label: 'Gate 53 (T2)', terminal: 'T2', kind: 'PAX',   side: 'C', x: 47,  z: 42,   taxiX: 65,  parkedHeading: Math.PI / 2 },
+  // 北側 整備格納庫前エプロン（JAL MAINT / ANA MAINT）
+  { id: 'M1',  label: 'JAL Maint Hangar', terminal: 'T1', kind: 'MAINT', side: 'A', x: -40, z: -145, taxiX: -65, crossZ: -130, parkedHeading: 0 },
+  { id: 'M2',  label: 'ANA Maint Hangar', terminal: 'T2', kind: 'MAINT', side: 'C', x: 40,  z: -145, taxiX: 65,  crossZ: -130, parkedHeading: 0 },
+  // 南側 貨物エプロン（CARGO OPS）
+  { id: 'C1',  label: 'Cargo Apron C1',   terminal: 'CARGO', kind: 'CARGO', side: 'C', x: 0,   z: 147,  taxiX: 65,  crossZ: 130,  parkedHeading: Math.PI },
+];
+
+export const AIRLINES = [
+  { code: 'ANA', iata: 'NH', callsign: 'All Nippon', name: 'ANA', terminal: 'T2', primary: 0x0b3d91, accent: 0x1e90ff, tail: 0x0b3d91 },
+  { code: 'JAL', iata: 'JL', callsign: 'Japan Air',  name: 'JAL', terminal: 'T1', primary: 0xd91e2a, accent: 0xffffff, tail: 0xd91e2a },
+  { code: 'SKY', iata: 'BC', callsign: 'Skymark',    name: 'SKY', terminal: 'T1', primary: 0x004ea2, accent: 0xffd700, tail: 0x004ea2 },
+  { code: 'ADO', iata: 'HD', callsign: 'Air Do',     name: 'ADO', terminal: 'T2', primary: 0x00a0e9, accent: 0xffd100, tail: 0x00a0e9 },
+  { code: 'SFJ', iata: '7G', callsign: 'Starflyer',  name: 'SFJ', terminal: 'T1', primary: 0x181a1f, accent: 0xe6e6e6, tail: 0x111318 },
+  { code: 'SNA', iata: '6J', callsign: 'Solaseed',   name: 'SNA', terminal: 'T2', primary: 0x65a30d, accent: 0xd9f99d, tail: 0x65a30d },
+];
+
+export const DESTINATIONS = [
+  { en: 'Sapporo (CTS)', jp: '新千歳' },
+  { en: 'Osaka (ITM)',   jp: '伊丹' },
+  { en: 'Fukuoka (FUK)', jp: '福岡' },
+  { en: 'Okinawa (OKA)', jp: '那覇' },
+  { en: 'Miyako (MMY)',  jp: '宮古' },
+  { en: 'Miyazaki (KMI)', jp: '宮崎' },
+  { en: 'Kobe (UKB)',    jp: '神戸' },
+  { en: 'Toyama (TOY)',  jp: '富山' },
+  { en: 'Kagoshima (KOJ)', jp: '鹿児島' },
+  { en: 'Hiroshima (HIJ)', jp: '広島' },
+  { en: 'Komatsu (KMQ)', jp: '小松' },
+  { en: 'Nagasaki (NGS)', jp: '長崎' },
+];
+
+// ゆったり落ち着いてさばける進入速度・物理パラメータ
+export const AIRCRAFT_CLASSES = {
+  HEAVY: {
+    code: 'H',
+    label: 'HEAVY',
+    models: ['B789', 'B77W', 'A359'],
+    scale: 1.25,
+    approachSpeed: 11.5,
+    minApproachSpeed: 8.0,
+    takeoffAccel: 6.2,
+    vrSpeed: 30,
+    brakeDecel: 7.2,
+    wakeDuration: 24,
+    score: 200,
+  },
+  MEDIUM: {
+    code: 'M',
+    label: 'MEDIUM',
+    models: ['B738', 'A321', 'A320'],
+    scale: 0.96,
+    approachSpeed: 10.2,
+    minApproachSpeed: 7.2,
+    takeoffAccel: 7.5,
+    vrSpeed: 26,
+    brakeDecel: 8.6,
+    wakeDuration: 14,
+    score: 150,
+  },
+  LIGHT: {
+    code: 'L',
+    label: 'LIGHT',
+    models: ['E170', 'CRJ7', 'DH8D'],
+    scale: 0.76,
+    approachSpeed: 9.0,
+    minApproachSpeed: 6.5,
+    takeoffAccel: 8.8,
+    vrSpeed: 22,
+    brakeDecel: 10.5,
+    wakeDuration: 7,
+    score: 120,
+  },
+};
+
+export function isWakeDangerous(wakeClass, followerClass) {
+  if (!wakeClass) return false;
+  if (wakeClass === 'HEAVY' && (followerClass === 'MEDIUM' || followerClass === 'LIGHT')) return true;
+  if (wakeClass === 'MEDIUM' && followerClass === 'LIGHT') return true;
+  return false;
+}
+
+export const TIME_MODES = {
+  DUSK: {
+    name: 'DUSK',
+    label: '夕暮れ',
+    skyTop: 0x0f1e38,
+    skyHorizon: 0xb8684b,
+    fogColor: 0x6b4b4c,
+    fogDensity: 0.00095,
+    sunColor: 0xffa06b,
+    sunIntensity: 1.45,
+    ambientColor: 0x627394,
+    ambientIntensity: 0.9,
+    waterColor: 0x162638,
+    lightsOn: true,
+  },
+  NIGHT: {
+    name: 'NIGHT',
+    label: '夜間',
+    skyTop: 0x040814,
+    skyHorizon: 0x111d33,
+    fogColor: 0x0e182b,
+    fogDensity: 0.0011,
+    sunColor: 0x7a99e0,
+    sunIntensity: 0.45,
+    ambientColor: 0x2a3b5c,
+    ambientIntensity: 0.65,
+    waterColor: 0x07101f,
+    lightsOn: true,
+  },
+  DAY: {
+    name: 'DAY',
+    label: '昼間',
+    skyTop: 0x4b85bd,
+    skyHorizon: 0xc2d8eb,
+    fogColor: 0xbcd3e6,
+    fogDensity: 0.00072,
+    sunColor: 0xfff8ec,
+    sunIntensity: 2.15,
+    ambientColor: 0x9ab8d4,
+    ambientIntensity: 1.15,
+    waterColor: 0x264b6e,
+    lightsOn: false,
+  },
+};

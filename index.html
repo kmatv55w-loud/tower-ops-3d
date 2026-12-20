@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TOWER OPS 3D — リアル航空管制・滑走路運用ゲーム</title>
+  <link rel="stylesheet" href="style.css?v=9" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- 3D ビューポート -->
+  <div id="viewport"></div>
+  <!-- マルチビュー時のサブモニター枠・ラベル層 -->
+  <div id="multiview-overlay" class="hidden">
+    <div class="subcam-frame left">
+      <span id="subcam-left-label" class="subcam-badge">CAM 1 • RWY 34L / T1</span>
+    </div>
+    <div class="subcam-frame right">
+      <span id="subcam-right-label" class="subcam-badge">CAM 2 • RWY 34R / T2</span>
+    </div>
+  </div>
+  <!-- 3D空間に投影される機体データタグ層 -->
+  <div id="tag-layer"></div>
+
+  <!-- 上部管制HUDバー -->
+  <header id="top-bar">
+    <div class="hud-group brand">
+      <span class="badge-live">LIVE</span>
+      <div>
+        <div class="title">RJTT TOKYO TOWER</div>
+        <div class="subtitle">VHF 118.100 MHz • ASDE-3D</div>
+      </div>
+    </div>
+
+    <div class="hud-group rwy-group">
+      <div class="metric">
+        <span class="label">ACTIVE RWYS</span>
+        <span id="hud-runway" class="value accent">34L / 34R</span>
+      </div>
+      <button id="btn-rwy-change" class="btn-sm btn-warn" title="風向きが変わったら滑走路方向を切り替え">
+        RWY CHANGE
+      </button>
+    </div>
+
+    <div class="hud-group wind-group">
+      <div class="metric">
+        <span class="label">WIND (ATIS)</span>
+        <span id="hud-wind" class="value">330° / 11kt</span>
+      </div>
+      <div id="hud-tailwind" class="tailwind-pill">HEADWIND</div>
+    </div>
+
+    <div class="hud-group wake-group">
+      <div class="metric">
+        <span class="label">WAKE TURBULENCE</span>
+        <div class="wake-bar-wrap">
+          <div id="wake-bar" class="wake-bar"></div>
+        </div>
+        <span id="hud-wake-text" class="wake-sub">CLEAR</span>
+      </div>
+    </div>
+
+    <div class="hud-group stats-group">
+      <div class="metric">
+        <span class="label">HANDLED</span>
+        <span id="hud-handled" class="value">0</span>
+      </div>
+      <div class="metric">
+        <span class="label">SCORE</span>
+        <span id="hud-score" class="value accent">0</span>
+      </div>
+      <div class="metric">
+        <span class="label">SAFETY</span>
+        <span id="hud-safety" class="value good">100%</span>
+      </div>
+    </div>
+
+    <div class="hud-group controls-group">
+      <div class="seg-control" id="cam-switcher">
+        <button data-cam="OVERVIEW" class="active">俯瞰</button>
+        <button data-cam="TOWER">タワー</button>
+        <button data-cam="FOLLOW">追従</button>
+      </div>
+      <div class="seg-control" id="layout-switcher" title="画面分割モニター切替">
+        <button data-layout="SINGLE" class="active">1画面</button>
+        <button data-layout="MULTI">3画面</button>
+      </div>
+      <div class="seg-control" id="time-switcher">
+        <button data-time="DUSK" class="active">夕暮れ</button>
+        <button data-time="NIGHT">夜間</button>
+        <button data-time="DAY">昼間</button>
+      </div>
+      <div class="seg-control" id="speed-switcher" title="ゲーム進行速度">
+        <button data-speed="0.5">0.5x</button>
+        <button data-speed="1" class="active">1.0x</button>
+      </div>
+      <button id="btn-auto" class="btn-sm" title="AIによる自動管制モードON/OFF">🤖 AUTO: OFF</button>
+      <button id="btn-fids" class="btn-sm" title="羽田FIDS発着案内板を表示/非表示">📋 FIDS</button>
+      <button id="btn-mute" class="btn-sm" title="無線音声ON/OFF">🔊 無線ON</button>
+      <button id="btn-pause" class="btn-sm">⏸</button>
+    </div>
+  </header>
+
+  <!-- トースト通知エリア -->
+  <div id="toast-container"></div>
+
+  <!-- 右側：フライトストリップ＆管制コマンドパネル -->
+  <aside id="side-panel">
+    <section class="panel-box command-box">
+      <div class="panel-header">
+        <span>ATC COMMAND</span>
+        <span id="cmd-target" class="cmd-target">機体を選択してください</span>
+      </div>
+      <div id="cmd-info" class="cmd-info">3D画面の機体タグ、または下のフライトストリップをクリックして管制指示を出します。</div>
+      <div id="cmd-buttons" class="cmd-buttons"></div>
+    </section>
+
+    <section class="panel-box strips-box">
+      <div class="panel-header">
+        <span>FLIGHT STRIPS</span>
+        <span id="strip-count" class="count-pill">0</span>
+      </div>
+      <div id="flight-strips" class="flight-strips"></div>
+    </section>
+  </aside>
+
+  <!-- 左下：リアルタイム航空無線ログ -->
+  <section id="radio-panel">
+    <div class="radio-header">
+      <div class="radio-title">
+        <span class="radio-dot"></span>
+        <span>ATC RADIO LOG — 118.100 MHz</span>
+      </div>
+      <label class="jp-toggle">
+        <input type="checkbox" id="chk-jp" checked />
+        <span>日本語訳</span>
+      </label>
+    </div>
+    <div id="radio-log" class="radio-log"></div>
+  </section>
+
+  <!-- 羽田 FIDS（出発・到着案内ボード：参考画像モチーフ） -->
+  <section id="fids-panel" class="hidden">
+    <div class="fids-col">
+      <div class="fids-header">
+        <span class="fids-title dep">✈ DEPARTURES <small>INTL &amp; DOM</small></span>
+        <span id="fids-time-dep" class="fids-updated">JST --:--</span>
+      </div>
+      <table class="fids-table">
+        <thead>
+          <tr><th>CALLSIGN</th><th>FLIGHT</th><th>SCHED</th><th>DESTINATION</th><th>TERM</th><th>GATE</th><th>STATUS</th></tr>
+        </thead>
+        <tbody id="fids-dep-body"></tbody>
+      </table>
+    </div>
+    <div class="fids-col">
+      <div class="fids-header">
+        <span class="fids-title arr">✈ ARRIVALS <small>INTL &amp; DOM</small></span>
+        <span id="fids-time-arr" class="fids-updated">JST --:--</span>
+      </div>
+      <table class="fids-table">
+        <thead>
+          <tr><th>CALLSIGN</th><th>FLIGHT</th><th>SCHED</th><th>ORIGIN</th><th>TERM</th><th>GATE</th><th>STATUS</th></tr>
+        </thead>
+        <tbody id="fids-arr-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 開始モーダル -->
+  <div id="start-overlay" class="overlay">
+    <div class="modal">
+      <div class="modal-badge">HANEDA (RJTT) 3D ATC SIMULATION</div>
+      <h1>TOWER OPS 3D</h1>
+      <p class="modal-lead">
+        羽田空港（A滑走路 <strong>34L/16R</strong> ・ C滑走路 <strong>34R/16L</strong> ・ T1/T2ターミナル）を舞台にした3D航空管制ゲーム。<br />
+        <strong>英語の航空無線</strong>を聴きながら、ゲート出発（プッシュバック）から離着陸・スポット到着までを落ち着いて運用しましょう。
+      </p>
+
+      <div class="rules-grid">
+        <div class="rule-card">
+          <h3>🛫 ゲート出発 → 離陸</h3>
+          <p>T1/T2ゲート駐機中の機体に <code>PUSHBACK</code> を指示すると、誘導路を通って滑走路へ移動。待機点に着いたら離陸許可！</p>
+        </div>
+        <div class="rule-card">
+          <h3>🛬 着陸 → ゲート到着</h3>
+          <p>進入機に <code>CLEARED TO LAND</code> を指示。滑走路を離脱したら <code>TAXI TO GATE</code> で空きスポットへ誘導しよう。</p>
+        </div>
+        <div class="rule-card">
+          <h3>🌪️ 2本滑走路 ＆ 後方乱気流</h3>
+          <p>A滑走路(34L)とC滑走路(34R)を使い分けて安全運用。大型機 <strong>(H)</strong> の直後は乱気流の渦が薄れるまで待とう。</p>
+        </div>
+        <div class="rule-card">
+          <h3>💨 風向き変化 ＆ MAYDAY</h3>
+          <p>追い風が強くなったら <code>RWY CHANGE</code> で方向逆転。緊急機 <strong>MAYDAY</strong> が来たら最優先で着陸させよう！</p>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btn-start" class="btn-primary">START TOWER SHIFT（音声ONで開始）</button>
+      </div>
+      <p class="modal-note">ドラッグでカメラ回転・ホイールでズーム / ショートカットキー [1][2][3] でコマンド送信</p>
+    </div>
+  </div>
+
+  <!-- ゲームオーバーモーダル -->
+  <div id="gameover-overlay" class="overlay hidden">
+    <div class="modal">
+      <div class="modal-badge danger">SHIFT TERMINATED</div>
+      <h1>SAFETY LIMIT REACHED</h1>
+      <p class="modal-lead">安全評価が 0% に達したため、管制シフトが終了しました。</p>
+      <div class="result-stats">
+        <div class="res-item">
+          <span class="label">FINAL SCORE</span>
+          <span id="res-score" class="value">0</span>
+        </div>
+        <div class="res-item">
+          <span class="label">AIRCRAFT HANDLED</span>
+          <span id="res-handled" class="value">0</span>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-restart" class="btn-primary">RETRY SHIFT（もう一度管制する）</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="main.js?v=9"></script>
+</body>
+</html>
