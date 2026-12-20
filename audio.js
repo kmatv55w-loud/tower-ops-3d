@@ -15,6 +15,8 @@ export function speakRunway(rwy) {
   if (rwy === '34R') return 'three four right';
   if (rwy === '16R') return 'one six right';
   if (rwy === '16L') return 'one six left';
+  if (rwy === '05') return 'zero five';
+  if (rwy === '23') return 'two three';
   return speakNumber(rwy);
 }
 

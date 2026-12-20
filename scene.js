@@ -3,7 +3,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=15';
+import { RUNWAYS, GATES, TIME_MODES } from './config.js?v=16';
 
 // 羽田空港島ベース用の高精細地面テクスチャ（落ち着いた空港芝＋舗装ムラ＋排水筋）
 function createHanedaGroundTexture() {
@@ -648,38 +648,40 @@ export class AirportScene {
       this.scene.add(extLine);
     });
 
-    // --- D滑走路 (05/23)：南東の東京湾沖の人工島＋C側誘導路(X=65, Z=130)から隙間なく繋がる海上連絡桟橋 ---
+    // --- D滑走路 (05/23)：南東沖の海上桟橋滑走路（RUNWAYS.D の厳密座標と完全一致） ---
+    const rwD = RUNWAYS.D;
     const dGroup = new THREE.Group();
-    dGroup.position.set(175, 0, 260);
-    dGroup.rotation.y = Math.PI / 2 - 0.16;
+    dGroup.position.set(rwD.centerX, 0, rwD.centerZ);
+    dGroup.rotation.y = rwD.heading; // -Z方向が北東 (05 離陸方向)
 
     const dIsland = new THREE.Mesh(
-      new THREE.BoxGeometry(36, 2.2, 235),
+      new THREE.BoxGeometry(34, 1.8, rwD.length + 24),
       new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 })
     );
-    dIsland.position.y = -0.6;
+    dIsland.position.y = -0.9;
     dGroup.add(dIsland);
 
-    const rwyDTex = createRunwayTexture('23 ', '05 ');
+    const rwyDTex = createRunwayTexture('05 ', '23 ');
     const rwyD = new THREE.Mesh(
-      new THREE.PlaneGeometry(13, 220),
+      new THREE.PlaneGeometry(rwD.width, rwD.length),
       new THREE.MeshStandardMaterial({ map: rwyDTex, roughness: 0.84 })
     );
     rwyD.rotation.x = -Math.PI / 2;
-    rwyD.position.y = 0.55;
+    rwyD.position.y = 0.05;
+    rwyD.receiveShadow = true;
     dGroup.add(rwyD);
 
-    // D滑走路の桟橋橋脚（海面から支える支柱群）
-    for (let dz = -105; dz <= 105; dz += 18) {
-      [-14, 0, 14].forEach((dx) => {
+    // D滑走路の桟橋橋脚（海面から支える無数の支柱群）
+    for (let dz = -100; dz <= 100; dz += 18) {
+      [-13, 0, 13].forEach((dx) => {
         const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.7, 3.0, 6), concreteMat);
-        pile.position.set(dx, -2.1, dz);
+        pile.position.set(dx, -2.3, dz);
         dGroup.add(pile);
       });
     }
     this.scene.add(dGroup);
 
-    // C側平行誘導路(65, 130) → 護岸南東角(105, 185) → D滑走路西端付近(140, 250) を2区間で滑らかに繋ぐ連絡桟橋
+    // 滑走路・誘導路の精密接続ヘルパー
     const buildTaxiSegment = (x1, z1, x2, z2, yElev, withPiers) => {
       const dx = x2 - x1;
       const dz = z2 - z1;
@@ -689,7 +691,7 @@ export class AirportScene {
       const mz = (z1 + z2) / 2;
 
       const deck = new THREE.Mesh(
-        new THREE.BoxGeometry(10.5, withPiers ? 0.9 : 0.08, len + 4),
+        new THREE.BoxGeometry(10.5, withPiers ? 0.9 : 0.08, len + 5),
         taxiMat
       );
       deck.position.set(mx, yElev, mz);
@@ -704,19 +706,22 @@ export class AirportScene {
       this.scene.add(line);
 
       if (withPiers) {
-        const steps = Math.max(2, Math.floor(len / 18));
+        const steps = Math.max(2, Math.floor(len / 16));
         for (let i = 1; i < steps; i++) {
           const t = i / steps;
           const px = x1 + dx * t;
           const pz = z1 + dz * t;
-          const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.85, 3.2, 8), concreteMat);
-          pier.position.set(px, -1.2, pz);
+          const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.85, 3.4, 8), concreteMat);
+          pier.position.set(px, -1.4, pz);
           this.scene.add(pier);
         }
       }
     };
-    buildTaxiSegment(65, 130, 108, 185, 0.04, false);
-    buildTaxiSegment(108, 185, 148, 252, 0.22, true);
+
+    // 本島南東の誘導路 (65, 130) → 護岸 (52, 195) → 海上連絡桟橋 → D滑走路 05 待機点 (43, 244) → 05 入口 (45, 258)
+    buildTaxiSegment(65, 130, 52, 195, 0.035, false);
+    buildTaxiSegment(52, 195, rwD.holdX, rwD.holdZ, 0.04, true);
+    buildTaxiSegment(rwD.holdX, rwD.holdZ, rwD.startX, rwD.startZ, 0.04, false);
 
     // --- 国際線 第3ターミナル (T3)：A滑走路の西側 (X = -152, Z = 15) ＋ A滑走路横断連絡誘導路 ---
     [-42, 42].forEach((tz) => {
@@ -788,7 +793,7 @@ export class AirportScene {
     const yellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
 
     // A滑走路 (34L/16R) & C滑走路 (34R/16L)
-    Object.values(RUNWAYS).forEach((rw) => {
+    [RUNWAYS.A, RUNWAYS.C].forEach((rw) => {
       const tex = createRunwayTexture(rw.northName, rw.southName);
       const mesh = new THREE.Mesh(
         new THREE.PlaneGeometry(rw.width, rw.length),
@@ -1578,7 +1583,7 @@ export class AirportScene {
       return sp;
     };
 
-    Object.values(RUNWAYS).forEach((rw) => {
+    [RUNWAYS.A, RUNWAYS.C].forEach((rw) => {
       // 滑走路エッジライト（グロー付き）
       for (let z = -rw.halfLength; z <= rw.halfLength; z += 18) {
         const col = Math.abs(z) > rw.halfLength - 45 ? 0xffc83d : 0xf8fafc;
@@ -1626,7 +1631,7 @@ export class AirportScene {
 
   _buildWakeVisualizers() {
     const ringGeo = new THREE.TorusGeometry(2.5, 0.22, 8, 18);
-    Object.values(RUNWAYS).forEach((rw) => {
+    [RUNWAYS.A, RUNWAYS.C].forEach((rw) => {
       for (let i = 0; i < 12; i++) {
         const mat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0 });
         const left = new THREE.Mesh(ringGeo, mat);

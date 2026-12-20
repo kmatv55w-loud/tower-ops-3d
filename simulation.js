@@ -1,5 +1,5 @@
-import { AIRLINES, AIRCRAFT_CLASSES, DESTINATIONS, RUNWAYS, GATES, isWakeDangerous } from './config.js?v=15';
-import { speakNumber, speakRunway, speakWind } from './audio.js?v=15';
+import { AIRLINES, AIRCRAFT_CLASSES, DESTINATIONS, RUNWAYS, GATES, isWakeDangerous } from './config.js?v=16';
+import { speakNumber, speakRunway, speakWind } from './audio.js?v=16';
 
 let nextId = 1;
 
@@ -48,10 +48,11 @@ export class ATCSimulation {
     this.targetWindSpeed = 10;
     this.nextWindShiftTime = 90;
 
-    // 滑走路ごとの後方乱気流
+    // 滑走路ごとの後方乱気流 (A / C / D)
     this.wake = {
       A: { remaining: 0, maxDuration: 0, classKey: null, sourceCallsign: '' },
       C: { remaining: 0, maxDuration: 0, classKey: null, sourceCallsign: '' },
+      D: { remaining: 0, maxDuration: 0, classKey: null, sourceCallsign: '' },
     };
 
     // ゲート占有管理 (gateId -> aircraftId | null)
@@ -111,6 +112,14 @@ export class ATCSimulation {
 
   getRunwayOccupants(rwId, excludeId = null) {
     const rw = RUNWAYS[rwId];
+    if (rw.isAngled) {
+      return this.aircraft.filter(
+        (ac) =>
+          ac.id !== excludeId &&
+          ac.runwayId === 'D' &&
+          (ac.state === 'LINING_UP' || ac.state === 'LINEUP_WAIT' || ac.state === 'TAKEOFF_ROLL')
+      );
+    }
     return this.aircraft.filter(
       (ac) =>
         ac.id !== excludeId &&
@@ -351,15 +360,30 @@ export class ATCSimulation {
     ac.runwayName = rwyName;
     ac.state = 'PUSHBACK';
 
-    // 経路構築：ゲートから平行誘導路へバック -> (必要なら南北連絡誘導路) -> 滑走路待機点
-    const wps = [
-      { x: gate.taxiX, z: gate.z, speed: 5.5, reverse: true, nextState: 'TAXI_OUT' },
-      { x: gate.taxiX, z: holdZ, speed: 11.5, reverse: false },
-    ];
-    if (gate.side !== targetRwId) {
-      wps.push({ x: rw.taxiX, z: holdZ, speed: 11.5, reverse: false });
+    // 経路構築：ゲート/格納庫/貨物から誘導路へ出て、A / C / D(05海上) 滑走路の待機点へ
+    const wps = [];
+    if (gate.kind !== 'PAX') {
+      wps.push({ x: gate.x, z: gate.crossZ, speed: 5.5, reverse: true, nextState: 'TAXI_OUT' });
+      wps.push({ x: gate.taxiX, z: gate.crossZ, speed: 11.5, reverse: false });
+    } else {
+      wps.push({ x: gate.taxiX, z: gate.z, speed: 5.5, reverse: true, nextState: 'TAXI_OUT' });
     }
-    wps.push({ x: rw.holdX, z: holdZ, speed: 8.5, reverse: false, onArrive: 'TAXI_HOLD' });
+
+    if (targetRwId === 'D') {
+      // D滑走路 (05)：南東の誘導路 (65, 130) → 護岸 (52, 195) → 海上連絡桟橋 → 05待機点 (43, 244)
+      wps.push({ x: gate.taxiX, z: 130, speed: 12, reverse: false });
+      if (gate.side !== 'C') {
+        wps.push({ x: 65, z: 130, speed: 12, reverse: false });
+      }
+      wps.push({ x: 52, z: 195, speed: 11.5, reverse: false });
+      wps.push({ x: rw.holdX, z: rw.holdZ, speed: 8.5, reverse: false, onArrive: 'TAXI_HOLD' });
+    } else {
+      wps.push({ x: gate.taxiX, z: holdZ, speed: 11.5, reverse: false });
+      if (gate.side !== targetRwId) {
+        wps.push({ x: rw.taxiX, z: holdZ, speed: 11.5, reverse: false });
+      }
+      wps.push({ x: rw.holdX, z: holdZ, speed: 8.5, reverse: false, onArrive: 'TAXI_HOLD' });
+    }
     ac.waypoints = wps;
 
     this.radio.transmit({
@@ -751,7 +775,7 @@ export class ATCSimulation {
     this.simTime += dt;
 
     // 各滑走路の後方乱気流減衰
-    ['A', 'C'].forEach((rwId) => {
+    ['A', 'C', 'D'].forEach((rwId) => {
       if (this.wake[rwId].remaining > 0) {
         this.wake[rwId].remaining = Math.max(0, this.wake[rwId].remaining - dt);
         if (this.wake[rwId].remaining === 0) this.wake[rwId].classKey = null;
@@ -782,18 +806,12 @@ export class ATCSimulation {
       }
     }
 
-    // ゆったりペースのスポーン（ランウェイチェンジ予約中は新規到着を一時停止）
+    // ゆったりペースの到着スポーン（出発機はゲートに突然湧かせず、到着機のターンアラウンドから自然発生！）
     if (!this.runwayChangePending) {
       this.nextArrivalSpawn -= dt;
       if (this.nextArrivalSpawn <= 0) {
         this.spawnArrival(false);
-        this.nextArrivalSpawn = 58 + Math.random() * 20;
-      }
-
-      this.nextDepartureSpawn -= dt;
-      if (this.nextDepartureSpawn <= 0) {
-        this.spawnDepartureAtGate();
-        this.nextDepartureSpawn = 50 + Math.random() * 18;
+        this.nextArrivalSpawn = 44 + Math.random() * 18;
       }
 
       this.nextEmergencyTime -= dt;
@@ -812,22 +830,29 @@ export class ATCSimulation {
       }
     }
 
-    // 離陸待機機（TAXI_HOLD）が同じ位置に重ならないよう誘導路沿いに16 units間隔で自動整列
+    // 離陸待機機（TAXI_HOLD）が同じ位置に重ならないよう誘導路沿いに17 units間隔で自動整列
     const dir = this.getFlowSign();
     const holdZ = -dir * 130;
-    ['A', 'C'].forEach((rwId) => {
+    ['A', 'C', 'D'].forEach((rwId) => {
       const rw = RUNWAYS[rwId];
       const holdList = this.aircraft
         .filter((a) => a.type === 'DEP' && a.state === 'TAXI_HOLD' && a.runwayId === rwId)
         .sort((a, b) => (a.holdArrivedAt || a.id) - (b.holdArrivedAt || b.id));
       holdList.forEach((ac, idx) => {
-        let tx = rw.holdX;
-        let tz = holdZ;
-        let desiredH = rwId === 'A' ? Math.PI / 2 : -Math.PI / 2;
-        if (idx > 0) {
-          tx = rw.taxiX;
-          tz = holdZ + dir * (idx * 17);
-          desiredH = dir === -1 ? Math.PI : 0; // 待機口へ向かって整列
+        let tx, tz, desiredH;
+        if (rwId === 'D') {
+          tx = rw.holdX + idx * 3.0;
+          tz = rw.holdZ - idx * 16;
+          desiredH = Math.PI;
+        } else {
+          tx = rw.holdX;
+          tz = holdZ;
+          desiredH = rwId === 'A' ? Math.PI / 2 : -Math.PI / 2;
+          if (idx > 0) {
+            tx = rw.taxiX;
+            tz = holdZ + dir * (idx * 17);
+            desiredH = dir === -1 ? Math.PI : 0;
+          }
         }
         const dx = tx - ac.x;
         const dz = tz - ac.z;
@@ -919,12 +944,12 @@ export class ATCSimulation {
       }
     }
 
-    // 5. ゲート駐機中の出発機をプッシュバック（着陸機が少ない側の滑走路へ）
+    // 5. ゲート駐機中の出発機をプッシュバック（羽田運用：D滑走路05を優先活用しつつC/Aも分散）
     const atGate = this.aircraft.find((a) => a.type === 'DEP' && a.state === 'AT_GATE');
     if (atGate) {
-      const arrOnA = this.aircraft.filter((a) => a.type === 'ARR' && a.runwayId === 'A').length;
+      const depsOnD = this.aircraft.filter((a) => a.type === 'DEP' && a.runwayId === 'D').length;
       const arrOnC = this.aircraft.filter((a) => a.type === 'ARR' && a.runwayId === 'C').length;
-      const targetRw = arrOnC <= arrOnA ? 'C' : 'A';
+      const targetRw = depsOnD < 2 ? 'D' : arrOnC === 0 ? 'C' : 'A';
       this.commandPushbackAndTaxi(atGate.id, targetRw);
     }
   }
@@ -1124,8 +1149,32 @@ export class ATCSimulation {
       } else if (ac.state === 'PARKED_DONE') {
         ac.parkedTimer -= dt;
         if (ac.parkedTimer <= 0) {
-          // 降機完了後、静かにゲートを解放して退場
-          toRemove.push(ac.id);
+          // リアルなターンアラウンド（折り返し運航）：到着機がそのまま新便名の出発機へ転換！
+          const nextNum = (Number(ac.flightNumber) % 899) + 101;
+          ac.type = 'DEP';
+          ac.state = 'AT_GATE';
+          ac.flightNumber = String(nextNum);
+          ac.iataFlight = `${ac.airline.iata}${nextNum}`;
+          ac.callsign = `${ac.airline.code}${nextNum}`;
+          ac.spokenCallsign = `${ac.airline.callsign} ${speakNumber(nextNum)}`;
+          ac.dest = randomChoice(DESTINATIONS);
+          ac.schedTime = new Date(Date.now() + 8 * 60000).toTimeString().slice(0, 5);
+          ac.clearedTakeoff = false;
+          ac.clearedToLand = false;
+          ac.emergency = false;
+          ac.wakeChecked = false;
+          ac.runwayId = 'D';
+          ac.runwayName = this.getRunwayName('D');
+
+          const gLabel = ac.gateId ? ac.gateId.replace('G', '') : '';
+          this.radio.transmit({
+            role: 'PILOT',
+            sender: ac.callsign,
+            text: `Tokyo Ground, ${ac.callsign} at ${gLabel}, turnaround complete, request pushback and startup.`,
+            spoken: `Tokyo Ground, ${ac.spokenCallsign}, turnaround complete, request pushback and startup.`,
+            jp: `${ac.callsign}（折り返し便）、地上作業完了。プッシュバックとエンジン始動を要請します。`,
+            voiceSeed: ac.voiceSeed,
+          });
         }
       } else if (ac.state === 'GO_AROUND') {
         ac.speed = Math.min(ac.classSpec.vrSpeed, ac.speed + 7 * dt);
@@ -1147,37 +1196,66 @@ export class ATCSimulation {
         }
       }
     } else {
-      // ===== 離陸機 (DEP) =====
+      // ===== 離陸機 (DEP)：A/C平行滑走路 ＋ D滑走路(05海上離陸) 対応 =====
       if (ac.state === 'AT_GATE' || ac.state === 'TAXI_HOLD' || ac.state === 'LINEUP_WAIT') {
         return;
       } else if (ac.state === 'LINING_UP') {
-        const dx = rw.x - ac.x;
-        const step = Math.sign(dx) * Math.min(Math.abs(dx), 9.5 * dt);
-        ac.x += step;
-        const targetH = Math.abs(dx) > 4 ? (dx > 0 ? -Math.PI / 2 : Math.PI / 2) : rwyHeading;
-        ac.heading = lerpAngle(ac.heading, targetH, dt * 4.2);
-
-        if (Math.abs(dx) <= 0.4) {
-          ac.x = rw.x;
-          ac.heading = rwyHeading;
-          if (ac.clearedTakeoff) {
-            this._beginTakeoffRoll(ac);
+        if (rw.isAngled) {
+          const dx = rw.startX - ac.x;
+          const dz = rw.startZ - ac.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.6) {
+            const step = Math.min(dist, 9.5 * dt);
+            ac.x += (dx / dist) * step;
+            ac.z += (dz / dist) * step;
+            ac.heading = lerpAngle(ac.heading, dist > 3 ? Math.atan2(-dx, -dz) : rw.heading, dt * 4.5);
           } else {
-            ac.state = 'LINEUP_WAIT';
+            ac.x = rw.startX;
+            ac.z = rw.startZ;
+            ac.heading = rw.heading;
+            if (ac.clearedTakeoff) this._beginTakeoffRoll(ac);
+            else ac.state = 'LINEUP_WAIT';
+          }
+        } else {
+          const dx = rw.x - ac.x;
+          const step = Math.sign(dx) * Math.min(Math.abs(dx), 9.5 * dt);
+          ac.x += step;
+          const targetH = Math.abs(dx) > 4 ? (dx > 0 ? -Math.PI / 2 : Math.PI / 2) : rwyHeading;
+          ac.heading = lerpAngle(ac.heading, targetH, dt * 4.2);
+
+          if (Math.abs(dx) <= 0.4) {
+            ac.x = rw.x;
+            ac.heading = rwyHeading;
+            if (ac.clearedTakeoff) {
+              this._beginTakeoffRoll(ac);
+            } else {
+              ac.state = 'LINEUP_WAIT';
+            }
           }
         }
       } else if (ac.state === 'ABORT_ROLL') {
         ac.speed = Math.max(0, ac.speed - 14 * dt);
-        ac.z += dir * ac.speed * dt;
+        if (rw.isAngled) {
+          ac.x += rw.dirX * ac.speed * dt;
+          ac.z += rw.dirZ * ac.speed * dt;
+        } else {
+          ac.z += dir * ac.speed * dt;
+        }
         if (ac.speed <= 0.1) {
           ac.state = 'TAXI_HOLD';
           ac.x = rw.holdX;
-          ac.z = -dir * 130;
-          ac.heading = ac.runwayId === 'A' ? Math.PI / 2 : -Math.PI / 2;
+          ac.z = rw.isAngled ? rw.holdZ : -dir * 130;
+          ac.heading = rw.isAngled ? Math.PI : ac.runwayId === 'A' ? Math.PI / 2 : -Math.PI / 2;
         }
       } else if (ac.state === 'TAKEOFF_ROLL') {
         ac.speed += ac.classSpec.takeoffAccel * dt;
-        ac.z += dir * ac.speed * dt;
+        if (rw.isAngled) {
+          ac.x += rw.dirX * ac.speed * dt;
+          ac.z += rw.dirZ * ac.speed * dt;
+          ac.heading = rw.heading;
+        } else {
+          ac.z += dir * ac.speed * dt;
+        }
 
         if (ac.speed >= ac.classSpec.vrSpeed) {
           ac.state = 'CLIMB';
@@ -1195,11 +1273,16 @@ export class ATCSimulation {
         }
       } else if (ac.state === 'CLIMB') {
         ac.speed = Math.min(ac.classSpec.vrSpeed * 1.35, ac.speed + 4 * dt);
-        ac.z += dir * ac.speed * dt;
+        if (rw.isAngled) {
+          ac.x += rw.dirX * ac.speed * dt;
+          ac.z += rw.dirZ * ac.speed * dt;
+        } else {
+          ac.z += dir * ac.speed * dt;
+        }
         ac.y += 10.5 * dt;
         ac.pitch = 0.18;
         ac.altitudeFt = Math.round(ac.y * 70);
-        if (Math.abs(ac.z) > 340 || ac.y > 95) {
+        if (Math.hypot(ac.x, ac.z) > 420 || ac.y > 95) {
           toRemove.push(ac.id);
         }
       }

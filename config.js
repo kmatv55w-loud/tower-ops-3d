@@ -27,6 +27,26 @@ export const RUNWAYS = {
     exitsNorth: [-42, -102],
     exitsSouth: [42, 102],
   },
+  // D滑走路 (05/23：南東沖の海上桟橋滑走路・羽田の離陸専用運用に対応)
+  D: {
+    id: 'D',
+    isAngled: true,
+    northName: '05', // 北風運用時：南西端(45, 258) -> 北東端(245, 192) へ海上離陸
+    southName: '05', // 離陸専用として05運用
+    startX: 45,
+    startZ: 258,
+    endX: 245,
+    endZ: 192,
+    centerX: 145,
+    centerZ: 225,
+    holdX: 43,
+    holdZ: 244,
+    length: 211,
+    width: 13.5,
+    dirX: 0.9496,    // (200 / 210.6)
+    dirZ: -0.3134,   // (-66 / 210.6)
+    heading: -1.252, // Math.atan2(-200, 66) -> 機首(-Z)が北東05方向を向く
+  },
 };
 
 // 第1ターミナル (T1: 西側・JAL系) / 第2ターミナル (T2: 東側・ANA系) + 整備格納庫 (MAINT) + 貨物 (CARGO)

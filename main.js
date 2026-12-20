@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { ATCRadio } from './audio.js?v=15';
-import { AirportScene } from './scene.js?v=15';
-import { ATCSimulation } from './simulation.js?v=15';
+import { ATCRadio } from './audio.js?v=16';
+import { AirportScene } from './scene.js?v=16';
+import { ATCSimulation } from './simulation.js?v=16';
 
 // DOM 参照
 const viewport = document.getElementById('viewport');
@@ -140,7 +140,7 @@ function getStateLabel(ac) {
     case 'TAXI_TO_GATE':
       return `スポット移動 → ${ac.gateId || ''}`;
     case 'PARKED_DONE':
-      return `到着完了 (${ac.gateId})`;
+      return `折り返し準備中 (${ac.gateId})`;
     case 'GO_AROUND':
       return 'ゴーアラウンド';
     case 'AT_GATE':
@@ -235,7 +235,10 @@ function renderCommandPanel(force = false) {
     if (ac.state === 'AT_GATE') {
       const rwyC = sim.getRunwayName('C');
       const rwyA = sim.getRunwayName('A');
-      addCmd(`PUSHBACK → RWY ${rwyC} (C滑走路)`, 'good', false, () =>
+      addCmd(`PUSHBACK → RWY 05 (D滑走路・海上離陸)`, 'good', false, () =>
+        sim.commandPushbackAndTaxi(ac.id, 'D')
+      );
+      addCmd(`PUSHBACK → RWY ${rwyC} (C滑走路)`, '', false, () =>
         sim.commandPushbackAndTaxi(ac.id, 'C')
       );
       addCmd(`PUSHBACK → RWY ${rwyA} (A滑走路)`, '', false, () =>
@@ -358,10 +361,10 @@ function renderFlightStrips() {
     let quickKey = 'NONE';
     let quickHtml = '';
     if (ac.state === 'AT_GATE') {
-      const recRw = ac.runwayId || 'C';
+      const recRw = 'D';
       const recName = sim.getRunwayName(recRw);
       quickKey = `PB_${recRw}_${recName}`;
-      quickHtml = `<button class="quick-btn gate" data-id="${ac.id}" data-action="pushback" data-rw="${recRw}">プッシュバック → ${recName}</button>`;
+      quickHtml = `<button class="quick-btn gate" data-id="${ac.id}" data-action="pushback" data-rw="${recRw}">プッシュバック → ${recName} (海上)</button>`;
     } else if (ac.state === 'TAXI_HOLD' || ac.state === 'LINEUP_WAIT') {
       quickKey = `TO_${ac.runwayName}`;
       quickHtml = `<button class="quick-btn hold" data-id="${ac.id}" data-action="takeoff">離陸許可 (${ac.runwayName})</button>`;
@@ -731,7 +734,7 @@ function renderRadarMap(nowMs) {
     [-95, -150, -95, 150], // A
     [95, -150, 95, 150],   // C
     [-115, -205, 95, -205], // B
-    [70, 275, 275, 245],   // D
+    [45, 258, 245, 192],   // D (05/23)
   ].forEach(([x1, z1, x2, z2]) => {
     const p1 = toMap(x1, z1);
     const p2 = toMap(x2, z2);
@@ -748,8 +751,10 @@ function renderRadarMap(nowMs) {
   const rwyC = sim.getRunwayName('C');
   const pA = toMap(-95, -dir * 175);
   const pC = toMap(95, -dir * 175);
+  const pD = toMap(45, 275);
   radarCtx.fillText(rwyA, pA.x - 10, pA.y + 3);
   radarCtx.fillText(rwyC, pC.x - 10, pC.y + 3);
+  radarCtx.fillText('05', pD.x - 6, pD.y + 3);
 
   // 機体プロット（クリック選択用に座標を記録）
   radarHitPoints = [];
